@@ -1,23 +1,18 @@
-/* CRYO HELIOSTAT — Interactive Game */
+/* CRYO HELIOSTAT — Canvas Gameplay Edition */
 (() => {
   "use strict";
 
   const CONFIG = {
-    particleCount: 72,
-    loadingDuration: 1550,
-    rotationStep: 15,
-    levels: {
-      1: {
-        name: "FIRST LIGHT",
-        target: 90,
-        description: "Align the first heliostat mirror to guide light into the collector."
-      },
-      2: {
-        name: "FROST LINE",
-        target: 135,
-        description: "Find the correct mirror angle to activate the collector."
-      }
-    }
+    particleCount: 86,
+    loadingDuration: 1450,
+    dayDuration: 120,
+    energyGain: 25,
+    energyLoss: 13,
+    keys: {
+      confirm: ["Enter", " "],
+      back: ["Escape", "Backspace"]
+    },
+    version: "1.1.0"
   };
 
   const DOM = {
@@ -32,84 +27,103 @@
     subscreenContent: document.getElementById("subscreen-content")
   };
 
-  if (!DOM.canvas || !DOM.subscreenContent) {
-    console.error("Required HTML elements are missing.");
-    return;
-  }
+  if (!DOM.canvas) return;
 
   const ctx = DOM.canvas.getContext("2d", { alpha: false });
+  const storageKey = "cryo-heliostat-progress-v1";
 
   const state = {
     screen: "loading",
-    running: true,
+    running: false,
     lastTime: 0,
+    elapsed: 0,
     width: 0,
     height: 0,
     dpr: 1,
     particles: [],
-    currentLevel: 1,
-    angle: 0,
-    completed: { 1: false, 2: false },
-    unlockedLevel: 1,
     settings: {
       sound: true,
       reducedMotion: false
-    }
+    },
+    progress: loadProgress(),
+    currentLevel: 1,
+    audioContext: null,
+    angle: -42,
+    energy: 48,
+    daySeconds: 0,
+    gameResult: "",
+    pointer: { x: 0, y: 0 },
+    keys: new Set(),
+    mirror: { x: 0, y: 0 },
+    sun: { x: 0, y: 0 },
+    collector: { x: 0, y: 0, radius: 25 },
+    beamHit: false,
+    beamEnd: { x: 0, y: 0 },
+    gameCanvas: null,
+    gameCtx: null
   };
-
-  /* SAVE AND LOAD PROGRESS */
 
   function loadProgress() {
     try {
       const saved = JSON.parse(
-        localStorage.getItem("cryoHeliostatProgress") || "{}"
+        localStorage.getItem(storageKey) || "{}"
       );
 
-      state.completed[1] = Boolean(saved.completed1);
-      state.completed[2] = Boolean(saved.completed2);
-      state.unlockedLevel = state.completed[1] ? 2 : 1;
-    } catch (error) {
-      state.unlockedLevel = 1;
+      return {
+        level1Complete: saved.level1Complete === true,
+        level2Complete: saved.level2Complete === true
+      };
+    } catch (_) {
+      return {
+        level1Complete: false,
+        level2Complete: false
+      };
     }
   }
 
   function saveProgress() {
     try {
       localStorage.setItem(
-        "cryoHeliostatProgress",
-        JSON.stringify({
-          completed1: state.completed[1],
-          completed2: state.completed[2]
-        })
+        storageKey,
+        JSON.stringify(state.progress)
       );
-    } catch (error) {
-      console.warn("Progress could not be saved.");
-    }
+    } catch (_) {}
   }
 
-  /* INITIALIZATION */
-
   function initialize() {
-    loadProgress();
     resizeCanvas();
-    createParticles();
+    createAmbientParticles();
     bindInput();
     startLoadingSequence();
 
-    window.addEventListener("resize", resizeCanvas);
+    window.addEventListener(
+      "resize",
+      resizeCanvas,
+      { passive: true }
+    );
 
+    state.running = true;
     requestAnimationFrame(gameLoop);
   }
 
   function resizeCanvas() {
     const rect = DOM.canvas.getBoundingClientRect();
 
-    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    state.dpr = Math.min(
+      window.devicePixelRatio || 1,
+      2
+    );
+
     state.width = Math.max(1, rect.width);
     state.height = Math.max(1, rect.height);
 
-    DOM.canvas.width = state.width * state.dpr;
-    DOM.canvas.height = state.height * state.dpr;
+    DOM.canvas.width = Math.round(
+      state.width * state.dpr
+    );
+
+    DOM.canvas.height = Math.round(
+      state.height * state.dpr
+    );
 
     ctx.setTransform(
       state.dpr,
@@ -121,20 +135,24 @@
     );
 
     drawBackground();
+
+    if (!state.particles.length) {
+      createAmbientParticles();
+    }
+
+    resizeGameCanvas();
   }
 
-  /* BACKGROUND PARTICLES */
-
-  function createParticles() {
+  function createAmbientParticles() {
     state.particles = Array.from(
       { length: CONFIG.particleCount },
       () => ({
         x: Math.random() * state.width,
         y: Math.random() * state.height,
-        radius: Math.random() * 1.6 + 0.3,
-        speed: Math.random() * 10 + 3,
-        drift: (Math.random() - 0.5) * 7,
-        alpha: Math.random() * 0.45 + 0.12
+        radius: Math.random() * 1.7 + 0.35,
+        speed: Math.random() * 12 + 4,
+        drift: (Math.random() - 0.5) * 8,
+        alpha: Math.random() * 0.42 + 0.1
       })
     );
   }
@@ -147,6 +165,7 @@
       : 0;
 
     state.lastTime = timestamp;
+    state.elapsed += delta;
 
     update(delta);
     render();
@@ -155,36 +174,255 @@
   }
 
   function update(delta) {
-    if (state.settings.reducedMotion) return;
+    if (!state.settings.reducedMotion) {
+      state.particles.forEach(p => {
+        p.y -= p.speed * delta;
+        p.x += p.drift * delta;
 
-    state.particles.forEach(particle => {
-      particle.y -= particle.speed * delta;
-      particle.x += particle.drift * delta;
+        if (p.y < -5) {
+          p.y = state.height + 5;
+          p.x = Math.random() * state.width;
+        }
 
-      if (particle.y < -5) {
-        particle.y = state.height + 5;
-        particle.x = Math.random() * state.width;
-      }
+        if (p.x < -5) {
+          p.x = state.width + 5;
+        }
 
-      if (particle.x < -5) {
-        particle.x = state.width + 5;
-      }
+        if (p.x > state.width + 5) {
+          p.x = -5;
+        }
+      });
+    }
 
-      if (particle.x > state.width + 5) {
-        particle.x = -5;
-      }
-    });
+    if (state.screen !== "game" || state.gameResult) {
+      return;
+    }
+
+    if (
+      state.keys.has("ArrowLeft") ||
+      state.keys.has("a") ||
+      state.keys.has("A")
+    ) {
+      rotateBy(-75 * delta);
+    }
+
+    if (
+      state.keys.has("ArrowRight") ||
+      state.keys.has("d") ||
+      state.keys.has("D")
+    ) {
+      rotateBy(75 * delta);
+    }
+
+    state.daySeconds = Math.min(
+      CONFIG.dayDuration,
+      state.daySeconds + delta
+    );
+
+    const dayProgress =
+      state.daySeconds / CONFIG.dayDuration;
+
+    const w = gameWidth();
+    const h = gameHeight();
+
+    const sunAngle = Math.PI + dayProgress * Math.PI;
+
+    state.sun.x =
+      w * (0.5 + Math.cos(sunAngle) * 0.43);
+
+    state.sun.y =
+      h * (0.16 + Math.sin(dayProgress * Math.PI) * 0.05);
+
+    const travel =
+      0.5 +
+      Math.sin(dayProgress * Math.PI * 2 - Math.PI / 2) * 0.34;
+
+    state.collector.x = w * travel;
+
+    state.collector.y =
+      h * (state.currentLevel === 1 ? 0.72 : 0.67);
+
+    state.collector.radius =
+      state.currentLevel === 1 ? 27 : 21;
+
+    state.mirror.x = w * 0.43;
+    state.mirror.y = h * 0.51;
+
+    const hit = calculateReflection();
+
+    state.beamHit = hit;
+
+    state.energy = clamp(
+      state.energy +
+      (hit ? CONFIG.energyGain : -CONFIG.energyLoss) * delta,
+      0,
+      100
+    );
+
+    updateGameHud();
+
+    if (state.energy >= 100) {
+      finishLevel(true);
+    } else if (state.energy <= 0) {
+      finishLevel(false);
+    } else if (state.daySeconds >= CONFIG.dayDuration) {
+      finishLevel(false);
+    }
+  }
+
+  function rotateBy(degrees) {
+    state.angle = clamp(
+      state.angle + degrees,
+      -85,
+      85
+    );
+  }
+
+  function gameWidth() {
+    return state.gameCanvas
+      ? state.gameCanvas.clientWidth
+      : state.width;
+  }
+
+  function gameHeight() {
+    return state.gameCanvas
+      ? state.gameCanvas.clientHeight
+      : state.height;
+  }
+
+  function calculateReflection() {
+    const dx = state.mirror.x - state.sun.x;
+    const dy = state.mirror.y - state.sun.y;
+
+    const length = Math.hypot(dx, dy) || 1;
+
+    const incident = {
+      x: dx / length,
+      y: dy / length
+    };
+
+    const normalAngle =
+      (state.angle * Math.PI / 180) + Math.PI / 2;
+
+    const normal = {
+      x: Math.cos(normalAngle),
+      y: Math.sin(normalAngle)
+    };
+
+    const dot =
+      incident.x * normal.x +
+      incident.y * normal.y;
+
+    const reflected = {
+      x: incident.x - 2 * dot * normal.x,
+      y: incident.y - 2 * dot * normal.y
+    };
+
+    const tx = state.collector.x - state.mirror.x;
+    const ty = state.collector.y - state.mirror.y;
+
+    const projection =
+      tx * reflected.x +
+      ty * reflected.y;
+
+    const closestX =
+      state.mirror.x +
+      reflected.x * Math.max(0, projection);
+
+    const closestY =
+      state.mirror.y +
+      reflected.y * Math.max(0, projection);
+
+    const distance = Math.hypot(
+      state.collector.x - closestX,
+      state.collector.y - closestY
+    );
+
+    const forward = projection > 0;
+
+    const radius =
+      state.collector.radius +
+      (state.currentLevel === 2 ? 5 : 9);
+
+    const intersects =
+      forward && distance <= radius;
+
+    const maxRay =
+      Math.hypot(gameWidth(), gameHeight()) * 1.2;
+
+    const rayLength = forward
+      ? Math.min(projection, maxRay)
+      : maxRay;
+
+    state.beamEnd = {
+      x: state.mirror.x + reflected.x * rayLength,
+      y: state.mirror.y + reflected.y * rayLength
+    };
+
+    return intersects;
   }
 
   function render() {
     drawBackground();
-    drawParticles();
-    drawGlow();
+
+    ctx.save();
+
+    state.particles.forEach(p => {
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(150,225,245,${p.alpha})`;
+
+      ctx.arc(
+        p.x,
+        p.y,
+        p.radius,
+        0,
+        Math.PI * 2
+      );
+
+      ctx.fill();
+    });
+
+    const glow = ctx.createRadialGradient(
+      state.width * 0.76,
+      state.height * 0.48,
+      0,
+      state.width * 0.76,
+      state.height * 0.48,
+      Math.max(state.width, state.height) * 0.58
+    );
+
+    glow.addColorStop(
+      0,
+      "rgba(49,153,190,.12)"
+    );
+
+    glow.addColorStop(
+      1,
+      "rgba(4,14,24,0)"
+    );
+
+    ctx.fillStyle = glow;
+
+    ctx.fillRect(
+      0,
+      0,
+      state.width,
+      state.height
+    );
+
+    ctx.restore();
+
+    if (state.screen === "game") {
+      renderGameCanvas();
+    }
   }
 
   function drawBackground() {
     const gradient = ctx.createLinearGradient(
-      0, 0, state.width, state.height
+      0,
+      0,
+      state.width,
+      state.height
     );
 
     gradient.addColorStop(0, "#071522");
@@ -192,11 +430,17 @@
     gradient.addColorStop(1, "#06111e");
 
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, state.width, state.height);
+
+    ctx.fillRect(
+      0,
+      0,
+      state.width,
+      state.height
+    );
 
     ctx.save();
 
-    ctx.strokeStyle = "rgba(113, 190, 218, 0.055)";
+    ctx.strokeStyle = "rgba(113,190,218,.055)";
     ctx.lineWidth = 1;
 
     for (let x = 0; x <= state.width; x += 52) {
@@ -216,45 +460,283 @@
     ctx.restore();
   }
 
-  function drawParticles() {
-    ctx.save();
+  function renderGameCanvas() {
+    if (!state.gameCtx || !state.gameCanvas) {
+      return;
+    }
 
-    state.particles.forEach(particle => {
-      ctx.beginPath();
-      ctx.fillStyle = `rgba(150,225,245,${particle.alpha})`;
+    const c = state.gameCtx;
+    const w = gameWidth();
+    const h = gameHeight();
 
-      ctx.arc(
-        particle.x,
-        particle.y,
-        particle.radius,
-        0,
-        Math.PI * 2
-      );
+    c.clearRect(0, 0, w, h);
 
-      ctx.fill();
-    });
-
-    ctx.restore();
-  }
-
-  function drawGlow() {
-    const glow = ctx.createRadialGradient(
-      state.width * 0.76,
-      state.height * 0.48,
+    const bg = c.createLinearGradient(
       0,
-      state.width * 0.76,
-      state.height * 0.48,
-      Math.max(state.width, state.height) * 0.58
+      0,
+      0,
+      h
     );
 
-    glow.addColorStop(0, "rgba(49,153,190,0.11)");
-    glow.addColorStop(1, "rgba(4,14,24,0)");
+    bg.addColorStop(0, "rgba(6,24,38,.96)");
+    bg.addColorStop(1, "rgba(4,14,25,.98)");
 
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, state.width, state.height);
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+
+    // Frost-vault grid.
+    c.strokeStyle = "rgba(105,190,220,.09)";
+    c.lineWidth = 1;
+
+    for (let x = 0; x < w; x += 34) {
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.lineTo(x, h);
+      c.stroke();
+    }
+
+    for (let y = 0; y < h; y += 34) {
+      c.beginPath();
+      c.moveTo(0, y);
+      c.lineTo(w, y);
+      c.stroke();
+    }
+
+    // Floor rail.
+    c.strokeStyle = "rgba(104,190,220,.22)";
+    c.beginPath();
+    c.moveTo(0, h * 0.84);
+    c.lineTo(w, h * 0.84);
+    c.stroke();
+
+    // Incoming sunlight.
+    c.save();
+
+    c.shadowColor = "#ffd978";
+    c.shadowBlur = 17;
+    c.strokeStyle = "rgba(255,218,132,.86)";
+    c.lineWidth = 3;
+
+    c.beginPath();
+    c.moveTo(state.sun.x, state.sun.y);
+    c.lineTo(state.mirror.x, state.mirror.y);
+    c.stroke();
+
+    c.restore();
+
+    // Sun source.
+    c.save();
+
+    c.shadowColor = "#ffdc83";
+    c.shadowBlur = 25;
+
+    const sunGrad = c.createRadialGradient(
+      state.sun.x,
+      state.sun.y,
+      2,
+      state.sun.x,
+      state.sun.y,
+      22
+    );
+
+    sunGrad.addColorStop(0, "#fff8d6");
+    sunGrad.addColorStop(0.35, "#ffd36d");
+    sunGrad.addColorStop(1, "rgba(255,174,67,0)");
+
+    c.fillStyle = sunGrad;
+
+    c.beginPath();
+    c.arc(
+      state.sun.x,
+      state.sun.y,
+      23,
+      0,
+      Math.PI * 2
+    );
+
+    c.fill();
+    c.restore();
+
+    // Reflected sunlight ray.
+    c.save();
+
+    c.lineCap = "round";
+
+    c.shadowColor = state.beamHit
+      ? "#b8fff1"
+      : "#ffd36d";
+
+    c.shadowBlur = state.beamHit ? 25 : 12;
+
+    c.strokeStyle = state.beamHit
+      ? "rgba(155,255,225,.95)"
+      : "rgba(255,211,109,.75)";
+
+    c.lineWidth = state.beamHit ? 5 : 3;
+
+    c.beginPath();
+    c.moveTo(state.mirror.x, state.mirror.y);
+    c.lineTo(state.beamEnd.x, state.beamEnd.y);
+    c.stroke();
+
+    c.strokeStyle = "rgba(255,255,225,.9)";
+    c.lineWidth = 1;
+
+    c.beginPath();
+    c.moveTo(state.mirror.x, state.mirror.y);
+    c.lineTo(state.beamEnd.x, state.beamEnd.y);
+    c.stroke();
+
+    c.restore();
+
+    // Moving collector rail.
+    c.strokeStyle = "rgba(100,210,232,.3)";
+    c.lineWidth = 5;
+
+    c.beginPath();
+    c.moveTo(w * 0.08, state.collector.y + 34);
+    c.lineTo(w * 0.92, state.collector.y + 34);
+    c.stroke();
+
+    // Energy collector.
+    c.save();
+
+    c.shadowColor = state.beamHit
+      ? "#9effe2"
+      : "#49b6d4";
+
+    c.shadowBlur = state.beamHit ? 30 : 9;
+
+    c.fillStyle = state.beamHit
+      ? "#baffeb"
+      : "#367f9b";
+
+    c.beginPath();
+
+    c.arc(
+      state.collector.x,
+      state.collector.y,
+      state.collector.radius,
+      0,
+      Math.PI * 2
+    );
+
+    c.fill();
+
+    c.fillStyle = state.beamHit
+      ? "#ffffff"
+      : "#9bd9e8";
+
+    c.beginPath();
+
+    c.arc(
+      state.collector.x,
+      state.collector.y,
+      state.collector.radius * 0.53,
+      0,
+      Math.PI * 2
+    );
+
+    c.fill();
+    c.restore();
+
+    // Heliostat mirror.
+    c.save();
+
+    c.translate(
+      state.mirror.x,
+      state.mirror.y
+    );
+
+    c.fillStyle = "#294b60";
+
+    c.beginPath();
+    c.arc(0, 0, 13, 0, Math.PI * 2);
+    c.fill();
+
+    c.rotate(state.angle * Math.PI / 180);
+
+    c.shadowColor = "#8deaff";
+    c.shadowBlur = 16;
+
+    const mirrorGrad = c.createLinearGradient(
+      -37,
+      -5,
+      37,
+      5
+    );
+
+    mirrorGrad.addColorStop(0, "#6aa6bd");
+    mirrorGrad.addColorStop(0.5, "#e7fbff");
+    mirrorGrad.addColorStop(1, "#6aa6bd");
+
+    c.fillStyle = mirrorGrad;
+    c.fillRect(-38, -5, 76, 10);
+
+    c.strokeStyle = "#e7fbff";
+    c.lineWidth = 1;
+    c.strokeRect(-38, -5, 76, 10);
+
+    c.restore();
+
+    // Labels.
+    c.font = "11px monospace";
+    c.fillStyle = "rgba(181,224,238,.8)";
+
+    c.fillText("SOLAR INPUT", 12, 20);
+
+    c.fillText(
+      "HELIOMIRROR - CLICK TO ROTATE",
+      Math.max(12, state.mirror.x - 100),
+      state.mirror.y + 35
+    );
+
+    c.fillText(
+      "MOBILE COLLECTOR",
+      Math.max(12, state.collector.x - 65),
+      state.collector.y - 36
+    );
+
+    c.fillStyle = "rgba(255,255,255,.5)";
+
+    c.fillText(
+      "TRACK / FROST-VALVE ARRAY",
+      12,
+      h - 12
+    );
   }
 
-  /* LOADING SCREEN */
+  function resizeGameCanvas() {
+    if (!state.gameCanvas) return;
+
+    const rect =
+      state.gameCanvas.getBoundingClientRect();
+
+    if (!rect.width || !rect.height) return;
+
+    const dpr = Math.min(
+      window.devicePixelRatio || 1,
+      2
+    );
+
+    state.gameCanvas.width =
+      Math.round(rect.width * dpr);
+
+    state.gameCanvas.height =
+      Math.round(rect.height * dpr);
+
+    state.gameCtx =
+      state.gameCanvas.getContext("2d");
+
+    state.gameCtx.setTransform(
+      dpr,
+      0,
+      0,
+      dpr,
+      0,
+      0
+    );
+  }
 
   function startLoadingSequence() {
     const messages = [
@@ -272,10 +754,12 @@
         1
       );
 
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const value = Math.round(eased * 100);
+      const value = Math.round(
+        (1 - Math.pow(1 - progress, 3)) * 100
+      );
 
       DOM.progress.style.width = `${value}%`;
+
       DOM.percent.textContent =
         `${String(value).padStart(2, "0")}%`;
 
@@ -290,393 +774,569 @@
       if (progress < 1) {
         requestAnimationFrame(tick);
       } else {
-        setTimeout(() => {
+        window.setTimeout(() => {
           DOM.loading.classList.add("is-done");
           showScreen("title");
-        }, 260);
+        }, 240);
       }
     }
 
     requestAnimationFrame(tick);
   }
 
-  /* SCREEN MANAGEMENT */
-
-  function showScreen(screen) {
-    state.screen = screen;
+  function showScreen(name) {
+    state.screen = name;
 
     DOM.title.classList.toggle(
       "is-hidden",
-      screen !== "title"
+      name !== "title"
     );
 
     DOM.subscreen.classList.toggle(
       "is-hidden",
-      screen !== "subscreen"
+      name !== "subscreen" && name !== "game"
     );
+
+    document.body.dataset.screen = name;
   }
 
-  function openSubscreen(title, content) {
+  function setSubscreen(
+    title,
+    content,
+    backLabel = "RETURN TO MAIN MENU"
+  ) {
     DOM.subscreenTitle.textContent = title;
     DOM.subscreenContent.innerHTML = content;
+
+    const back = document.querySelector(
+      ".back-button span:last-child"
+    );
+
+    if (back) {
+      back.textContent = backLabel;
+    }
 
     showScreen("subscreen");
   }
 
-  /* HOW TO PLAY */
-
   function openInstructions() {
-    openSubscreen(
+    setSubscreen(
       "HOW TO PLAY",
       `
-        <p class="subscreen-copy">
-          Redirect the incoming light beam into the cryogenic collector
-          by rotating the heliostat mirror.
-        </p>
+      <p class="subscreen-copy">
+        Guide reflected sunlight into the moving collector.
+        The vault runs through a complete 12-hour day cycle.
+      </p>
 
-        <ol class="manual-list">
-          <li>Choose an unlocked level.</li>
-          <li>Rotate the mirror in 15-degree steps.</li>
-          <li>Match the target angle to activate the collector.</li>
-          <li>Complete Level 1 to unlock Level 2.</li>
-          <li>Your progress is saved in this browser.</li>
-        </ol>
+      <ol class="manual-list">
+        <li>
+          Click the heliostat mirror or either side of it
+          to rotate by 15°.
+        </li>
 
-        <p class="subscreen-copy">
-          Keyboard controls: LEFT and RIGHT arrow keys to rotate.
-          Press ESC to return to the main menu.
-        </p>
+        <li>
+          Use <strong>← / →</strong> or <strong>A / D</strong>
+          for smooth rotation. You can also use the rotate buttons.
+        </li>
+
+        <li>
+          Keep the reflected ray on the moving collector
+          to charge its energy.
+        </li>
+
+        <li>
+          Energy rises while illuminated and drains when
+          the beam misses. Reach 100% before it reaches 0%
+          or the day ends.
+        </li>
+      </ol>
+
+      <p class="subscreen-copy">
+        <strong>FIELD TIP:</strong>
+        Track the collector as it moves along its rail.
+        The sunlight source also moves throughout the day.
+      </p>
       `
     );
   }
-
-  /* LEVEL SELECTION */
 
   function openLevels() {
-    const levelTwoUnlocked = state.unlockedLevel >= 2;
+    const secondUnlocked =
+      state.progress.level1Complete;
 
-    openSubscreen(
+    setSubscreen(
       "LEVEL SELECTION",
       `
-        <p class="subscreen-copy">
-          Select a training sector. Complete each sector
-          to unlock the next one.
-        </p>
+      <p class="subscreen-copy">
+        SELECT A VAULT SECTOR. COMPLETE EACH ARRAY
+        TO ACCESS THE NEXT DEPTH.
+      </p>
 
-        <div class="level-grid level-grid-two">
-
-          <button class="level-tile available" data-level="1">
-            <span>SECTOR 01</span>
-            <strong>FIRST LIGHT</strong>
-            <small>Mirror alignment / 90° target</small>
-            <b>
-              ${state.completed[1] ? "✓ COMPLETED" : "● UNLOCKED"}
-            </b>
-          </button>
-
-          <button
-            class="level-tile ${levelTwoUnlocked ? "available" : "locked"}"
-            data-level="2"
-            ${levelTwoUnlocked ? "" : "disabled"}
-          >
-            <span>SECTOR 02</span>
-            <strong>FROST LINE</strong>
-            <small>Precision alignment / 135° target</small>
-            <b>
-              ${
-                state.completed[2]
-                  ? "✓ COMPLETED"
-                  : levelTwoUnlocked
-                    ? "● UNLOCKED"
-                    : "LOCKED"
-              }
-            </b>
-          </button>
-
-        </div>
-      `
-    );
-  }
-
-  /* SETTINGS */
-
-  function openSettings() {
-    openSubscreen(
-      "SYSTEM SETTINGS",
-      `
-        <div class="setting-row">
-          <span>AMBIENT PARTICLES</span>
-
-          <button data-setting="motion">
-            ${state.settings.reducedMotion ? "REDUCED" : "ON"}
-          </button>
-        </div>
-
-        <div class="setting-row">
-          <span>INTERFACE SOUND</span>
-
-          <button data-setting="sound">
-            ${state.settings.sound ? "ON" : "OFF"}
-          </button>
-        </div>
-
-        <div class="setting-row">
-          <span>FULLSCREEN</span>
-
-          <button data-setting="fullscreen">
-            ${document.fullscreenElement ? "EXIT" : "ENTER"}
-          </button>
-        </div>
-
-        <p class="subscreen-copy">
-          BUILD 1.0.0 // CRYO HELIOSTAT
-        </p>
-      `
-    );
-  }
-
-  /* START LEVEL */
-
-  function startLevel(levelNumber) {
-    const level = CONFIG.levels[levelNumber];
-
-    if (!level || levelNumber > state.unlockedLevel) {
-      return;
-    }
-
-    state.currentLevel = levelNumber;
-    state.angle = 0;
-
-    renderLevel();
-  }
-
-  /* GAME INTERFACE */
-
-  function renderLevel(
-    feedback = "Rotate the mirror until its angle matches the target."
-  ) {
-    const level = CONFIG.levels[state.currentLevel];
-    const complete = state.completed[state.currentLevel];
-
-    openSubscreen(
-      `SECTOR 0${state.currentLevel} // ${level.name}`,
-      `
-        <div class="game-hud">
-
-          <div class="game-hud-cell">
-            <span>SECTOR</span>
-            <strong>0${state.currentLevel} / 02</strong>
-          </div>
-
-          <div class="game-hud-cell">
-            <span>ARRAY STATUS</span>
-            <strong>${complete ? "STABLE" : "ALIGNING"}</strong>
-          </div>
-
-          <div class="game-hud-cell">
-            <span>ROTATION STEP</span>
-            <strong>15°</strong>
-          </div>
-
-        </div>
-
-        <p class="subscreen-copy">
-          ${level.description}
-        </p>
-
-        <div class="puzzle-stage ${complete ? "beam-active" : ""}">
-
-          <div class="puzzle-floor-grid"></div>
-
-          <div class="puzzle-sun">
-            <i></i>
-          </div>
-
-          <div class="puzzle-beam"></div>
-
-          <div
-            class="puzzle-mirror"
-            style="transform:rotate(${state.angle}deg)"
-          >
-            <i></i>
-          </div>
-
-          <div class="puzzle-collector">
-            <i></i>
-          </div>
-
-          <span class="stage-label source-label">
-            LIGHT SOURCE
-          </span>
-
-          <span class="stage-label mirror-label">
-            HELIOSTAT
-          </span>
-
-          <span class="stage-label target-label">
-            COLLECTOR
-          </span>
-
-        </div>
-
-        <div class="alignment-panel">
-
-          <div>
-            <span class="readout-key">CURRENT ANGLE</span>
-            <strong>${state.angle}°</strong>
-          </div>
-
-          <div>
-            <span class="readout-key">TARGET ANGLE</span>
-            <strong>${level.target}°</strong>
-          </div>
-
-        </div>
-
-        <p class="subscreen-copy">
-          Use the controls below or your keyboard arrow keys.
-        </p>
-
-        <div class="game-controls">
-
-          <button
-            class="menu-button"
-            data-game-action="left"
-            ${complete ? "disabled" : ""}
-          >
-            ↶ ROTATE LEFT
-          </button>
-
-          <button
-            class="menu-button primary"
-            data-game-action="right"
-            ${complete ? "disabled" : ""}
-          >
-            ROTATE RIGHT ↷
-          </button>
-
-        </div>
-
-        <div class="level-feedback ${complete ? "success" : ""}">
-          ${
-            complete
-              ? "COLLECTOR ACTIVATED — SECTOR COMPLETE"
-              : feedback
-          }
-        </div>
-
-        ${
-          complete && state.currentLevel === 1
-            ? `
-              <button
-                class="menu-button primary"
-                data-game-action="next"
-              >
-                UNLOCKED: PROCEED TO LEVEL 2 ↗
-              </button>
-            `
-            : ""
-        }
-
-        ${
-          complete && state.currentLevel === 2
-            ? `
-              <button
-                class="menu-button primary"
-                data-game-action="levels"
-              >
-                CAMPAIGN COMPLETE ↗
-              </button>
-            `
-            : ""
-        }
+      <div class="level-grid level-grid-two">
 
         <button
-          class="menu-button back-button"
-          data-game-action="levels"
+          class="level-tile available"
+          data-level="1"
         >
-          ← LEVEL SELECTION
+          <span>
+            SECTOR 01 ·
+            ${state.progress.level1Complete ? "CLEARED" : "AVAILABLE"}
+          </span>
+
+          <strong>FIRST LIGHT</strong>
+
+          <small>
+            ${
+              state.progress.level1Complete
+                ? "COLLECTOR STABLE ✓"
+                : "INTRODUCTORY ARRAY"
+            }
+          </small>
+
+          <b>▶ ENTER LEVEL</b>
         </button>
+
+        <button
+          class="level-tile ${
+            secondUnlocked ? "available" : "locked"
+          }"
+          data-level="2"
+          ${secondUnlocked ? "" : "disabled"}
+        >
+          <span>
+            SECTOR 02 ·
+            ${
+              secondUnlocked
+                ? (
+                    state.progress.level2Complete
+                      ? "CLEARED"
+                      : "UNLOCKED"
+                  )
+                : "LOCKED"
+            }
+          </span>
+
+          <strong>FROST LINE</strong>
+
+          <small>
+            ${
+              secondUnlocked
+                ? (
+                    state.progress.level2Complete
+                      ? "COLLECTOR STABLE ✓"
+                      : "ADVANCED ARRAY · SMALLER TARGET"
+                  )
+                : "COMPLETE FIRST LIGHT TO UNLOCK"
+            }
+          </small>
+
+          <b>
+            ${secondUnlocked ? "▶ ENTER LEVEL" : "▣ LOCKED"}
+          </b>
+        </button>
+
+      </div>
       `
     );
   }
 
-  /* MIRROR ROTATION */
+  function openSettings() {
+    setSubscreen(
+      "SYSTEM SETTINGS",
+      `
+      <div class="setting-row">
+        <span>INTERFACE SOUND</span>
 
-  function rotateMirror(direction) {
-    if (state.completed[state.currentLevel]) {
+        <button
+          class="setting-toggle ${
+            state.settings.sound ? "is-on" : ""
+          }"
+          data-setting="sound"
+          aria-pressed="${state.settings.sound}"
+        >
+          ${state.settings.sound ? "ON" : "OFF"}
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <span>AMBIENT PARTICLES</span>
+
+        <button
+          class="setting-toggle ${
+            !state.settings.reducedMotion ? "is-on" : ""
+          }"
+          data-setting="motion"
+          aria-pressed="${!state.settings.reducedMotion}"
+        >
+          ${state.settings.reducedMotion ? "OFF" : "ON"}
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <span>DISPLAY MODE</span>
+
+        <button
+          class="setting-toggle"
+          data-setting="fullscreen"
+        >
+          ${
+            document.fullscreenElement
+              ? "EXIT FULLSCREEN"
+              : "FULLSCREEN"
+          }
+        </button>
+      </div>
+
+      <p class="subscreen-copy settings-note">
+        AUDIO AND VISUAL PREFERENCES APPLY IMMEDIATELY.
+        GAME VERSION ${CONFIG.version}.
+      </p>
+      `
+    );
+  }
+
+  function startLevel(level) {
+    if (
+      level === 2 &&
+      !state.progress.level1Complete
+    ) {
       return;
     }
 
-    const level = CONFIG.levels[state.currentLevel];
+    state.currentLevel = level;
+    state.angle = level === 1 ? -42 : -30;
+    state.energy = 48;
+    state.daySeconds = 0;
+    state.gameResult = "";
+    state.keys.clear();
 
-    state.angle =
-      (state.angle + direction * CONFIG.rotationStep + 180) % 180;
+    setSubscreen(
+      `SECTOR 0${level} // ${
+        level === 1 ? "FIRST LIGHT" : "FROST LINE"
+      }`,
+      `
+      <div class="game-hud">
 
-    playTone(440 + state.angle * 2);
+        <div class="game-hud-cell">
+          <span>VAULT TEMP</span>
+          <strong>−196.4°C</strong>
+        </div>
 
-    if (state.angle === level.target) {
-      state.completed[state.currentLevel] = true;
+        <div class="game-hud-cell">
+          <span>BEAM STATUS</span>
+          <strong id="beam-status" class="warning">
+            SEARCHING
+          </strong>
+        </div>
 
+        <div class="game-hud-cell">
+          <span>VAULT TIME</span>
+          <strong id="day-clock">06:00</strong>
+        </div>
+
+      </div>
+
+      <div class="game-hud energy-hud">
+
+        <div class="energy-label">
+          <span>COLLECTOR ENERGY</span>
+          <strong id="energy-value">48%</strong>
+        </div>
+
+        <div class="energy-track">
+          <span
+            id="energy-fill"
+            style="width:48%"
+          ></span>
+        </div>
+
+      </div>
+
+      <div
+        class="puzzle-stage canvas-stage"
+        id="puzzle-stage"
+        style="
+          position:relative;
+          overflow:hidden;
+          min-height:300px;
+        "
+      >
+        <canvas
+          id="gameplay-canvas"
+          style="
+            position:absolute;
+            inset:0;
+            width:100%;
+            height:100%;
+            cursor:crosshair;
+          "
+          aria-label="Interactive sunlight reflection puzzle"
+        ></canvas>
+
+        <span class="stage-label source-label">
+          SOLAR INPUT
+        </span>
+
+        <span class="stage-label target-label">
+          TRACK-DRIVEN COLLECTOR
+        </span>
+
+      </div>
+
+      <div class="alignment-panel">
+
+        <div>
+          <span class="readout-key">MIRROR ANGLE</span>
+          <strong id="angle-value">−42°</strong>
+        </div>
+
+        <div class="alignment-target">
+          <span class="readout-key">CONTROL</span>
+          <strong>15° / CLICK</strong>
+        </div>
+
+        <div>
+          <span class="readout-key">DAY CYCLE</span>
+          <strong>12 HOURS</strong>
+        </div>
+
+      </div>
+
+      <p class="subscreen-copy game-instruction">
+        Aim the reflected ray at the moving collector.
+        Hold ← / → or A / D for fine control;
+        click the mirror to step 15°.
+      </p>
+
+      <div class="game-controls">
+
+        <button
+          class="menu-button"
+          data-game="left"
+        >
+          ↶ &nbsp; ROTATE −15°
+        </button>
+
+        <button
+          class="menu-button primary"
+          data-game="right"
+        >
+          ↻ &nbsp; ROTATE +15°
+        </button>
+
+        <button
+          class="menu-button"
+          data-game="reset"
+        >
+          RESTART DAY
+        </button>
+
+      </div>
+
+      <div
+        id="level-feedback"
+        class="level-feedback"
+      >
+        KEEP THE COLLECTOR ILLUMINATED TO BUILD ENERGY
+      </div>
+      `,
+      "BACK TO LEVEL SELECT"
+    );
+
+    showScreen("game");
+
+    state.gameCanvas =
+      document.getElementById("gameplay-canvas");
+
+    state.gameCtx =
+      state.gameCanvas.getContext("2d");
+
+    requestAnimationFrame(() => {
+      resizeGameCanvas();
+    });
+
+    playTone(440, 0.08);
+  }
+
+  function updateGameHud() {
+    const energy =
+      document.getElementById("energy-value");
+
+    const fill =
+      document.getElementById("energy-fill");
+
+    const angle =
+      document.getElementById("angle-value");
+
+    const clock =
+      document.getElementById("day-clock");
+
+    const status =
+      document.getElementById("beam-status");
+
+    if (energy) {
+      energy.textContent =
+        `${Math.round(state.energy)}%`;
+    }
+
+    if (fill) {
+      fill.style.width = `${state.energy}%`;
+    }
+
+    if (angle) {
+      angle.textContent =
+        `${Math.round(state.angle)}°`;
+    }
+
+    if (clock) {
+      const hour = Math.min(
+        12,
+        Math.floor(
+          state.daySeconds /
+          CONFIG.dayDuration * 12
+        )
+      );
+
+      clock.textContent =
+        `${String(hour).padStart(2, "0")}:00`;
+    }
+
+    if (status) {
+      status.textContent = state.beamHit
+        ? "COLLECTING"
+        : "MISALIGNED";
+
+      status.className = state.beamHit
+        ? "stable"
+        : "warning";
+    }
+  }
+
+  function finishLevel(won) {
+    if (state.gameResult) return;
+
+    state.gameResult = won ? "won" : "lost";
+    state.keys.clear();
+
+    const feedback =
+      document.getElementById("level-feedback");
+
+    const status =
+      document.getElementById("beam-status");
+
+    if (won) {
       if (state.currentLevel === 1) {
-        state.unlockedLevel = 2;
+        state.progress.level1Complete = true;
+      } else {
+        state.progress.level2Complete = true;
       }
 
       saveProgress();
 
-      renderLevel(
-        "Perfect alignment. The collector is now receiving light."
-      );
-    } else {
-      const difference = Math.min(
-        (level.target - state.angle + 180) % 180,
-        (state.angle - level.target + 180) % 180
-      );
+      if (feedback) {
+        feedback.textContent =
+          "SECTOR STABLE — COLLECTOR FULLY CHARGED";
 
-      renderLevel(
-        `${difference}° away from target. Keep adjusting the mirror.`
-      );
+        feedback.classList.add("success");
+      }
+
+      if (status) {
+        status.textContent = "STABLE";
+        status.className = "stable";
+      }
+
+      playTone(880, 0.25);
+
+    } else {
+      if (feedback) {
+        feedback.textContent =
+          state.energy <= 0
+            ? "COLLECTOR OFFLINE — ENERGY DEPLETED"
+            : "DAY CYCLE COMPLETE — RESTART THE ARRAY";
+      }
+
+      playTone(150, 0.3);
+    }
+
+    const controls =
+      document.querySelector(".game-controls");
+
+    if (controls) {
+      const result =
+        document.createElement("button");
+
+      result.className =
+        "menu-button primary next-level-button";
+
+      result.dataset.game = won
+        ? (
+            state.currentLevel === 1
+              ? "next"
+              : "levels"
+          )
+        : "reset";
+
+      result.textContent = won
+        ? (
+            state.currentLevel === 1
+              ? "PROCEED TO SECTOR 02 →"
+              : "RETURN TO LEVEL SELECT"
+          )
+        : "↻ RESTART DAY";
+
+      controls.after(result);
     }
   }
 
-  /* SOUND */
-
-  function playTone(frequency) {
+  function playTone(frequency, duration) {
     if (!state.settings.sound) return;
 
     try {
-      const AudioContextClass =
-        window.AudioContext || window.webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        window.webkitAudioContext;
 
-      if (!AudioContextClass) return;
+      if (!AudioCtx) return;
 
-      const audio = new AudioContextClass();
-      const oscillator = audio.createOscillator();
-      const gain = audio.createGain();
+      state.audioContext =
+        state.audioContext || new AudioCtx();
+
+      if (
+        state.audioContext.state === "suspended"
+      ) {
+        state.audioContext.resume();
+      }
+
+      const oscillator =
+        state.audioContext.createOscillator();
+
+      const gain =
+        state.audioContext.createGain();
 
       oscillator.type = "sine";
       oscillator.frequency.value = frequency;
 
-      gain.gain.setValueAtTime(0.045, audio.currentTime);
+      gain.gain.setValueAtTime(
+        0.045,
+        state.audioContext.currentTime
+      );
 
       gain.gain.exponentialRampToValueAtTime(
         0.001,
-        audio.currentTime + 0.09
+        state.audioContext.currentTime + duration
       );
 
       oscillator.connect(gain);
-      gain.connect(audio.destination);
+      gain.connect(state.audioContext.destination);
 
       oscillator.start();
-      oscillator.stop(audio.currentTime + 0.09);
 
-      oscillator.onended = () => audio.close();
-    } catch (error) {
-      console.warn("Audio unavailable.");
-    }
+      oscillator.stop(
+        state.audioContext.currentTime + duration
+      );
+
+    } catch (_) {}
   }
-
-  /* FULLSCREEN */
 
   async function toggleFullscreen() {
     try {
@@ -685,124 +1345,193 @@
       } else {
         await document.exitFullscreen();
       }
-    } catch (error) {
-      console.warn("Fullscreen unavailable.", error);
+
+      if (
+        state.screen === "subscreen" &&
+        DOM.subscreenTitle.textContent === "SYSTEM SETTINGS"
+      ) {
+        openSettings();
+      }
+
+    } catch (_) {
+      setSubscreen(
+        "FULLSCREEN UNAVAILABLE",
+        `
+        <p class="subscreen-copy">
+          Your browser or device did not allow fullscreen mode.
+          Use the browser's fullscreen shortcut instead.
+        </p>
+        `
+      );
+    }
+  }
+
+  function bindInput() {
+    document.addEventListener("click", event => {
+      const actionButton =
+        event.target.closest("[data-action]");
+
+      if (actionButton) {
+        handleAction(actionButton.dataset.action);
+        return;
+      }
+
+      const levelButton =
+        event.target.closest("[data-level]");
+
+      if (levelButton && !levelButton.disabled) {
+        startLevel(
+          Number(levelButton.dataset.level)
+        );
+        return;
+      }
+
+      const settingButton =
+        event.target.closest("[data-setting]");
+
+      if (settingButton) {
+        handleSetting(settingButton.dataset.setting);
+        return;
+      }
+
+      const gameButton =
+        event.target.closest("[data-game]");
+
+      if (gameButton) {
+        handleGameAction(gameButton.dataset.game);
+      }
+    });
+
+    DOM.subscreenContent.addEventListener(
+      "click",
+      event => {
+        if (
+          state.screen !== "game" ||
+          !state.gameCanvas ||
+          state.gameResult ||
+          event.target !== state.gameCanvas
+        ) {
+          return;
+        }
+
+        const rect =
+          state.gameCanvas.getBoundingClientRect();
+
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        const nearMirror =
+          Math.hypot(
+            x - state.mirror.x,
+            y - state.mirror.y
+          ) < 85;
+
+        if (nearMirror) {
+          const localX = x - state.mirror.x;
+
+          rotateBy(localX < 0 ? -15 : 15);
+
+          playTone(560, 0.05);
+        }
+      }
+    );
+
+    window.addEventListener("keydown", event => {
+      if (
+        state.screen === "game" &&
+        [
+          "ArrowLeft",
+          "ArrowRight",
+          "a",
+          "A",
+          "d",
+          "D"
+        ].includes(event.key)
+      ) {
+        event.preventDefault();
+        state.keys.add(event.key);
+      }
+
+      handleKeyDown(event);
+    });
+
+    window.addEventListener(
+      "keyup",
+      event => state.keys.delete(event.key)
+    );
+
+    window.addEventListener(
+      "blur",
+      () => state.keys.clear()
+    );
+
+    document.addEventListener(
+      "fullscreenchange",
+      () => {
+        if (
+          state.screen === "subscreen" &&
+          DOM.subscreenTitle.textContent === "SYSTEM SETTINGS"
+        ) {
+          openSettings();
+        }
+
+        requestAnimationFrame(resizeGameCanvas);
+      }
+    );
+  }
+
+  function handleSetting(key) {
+    if (key === "sound") {
+      state.settings.sound = !state.settings.sound;
+    }
+
+    if (key === "motion") {
+      state.settings.reducedMotion =
+        !state.settings.reducedMotion;
+    }
+
+    if (key === "fullscreen") {
+      toggleFullscreen();
+      return;
+    }
+
+    if (state.settings.sound) {
+      playTone(660, 0.07);
     }
 
     openSettings();
   }
 
-  /* INPUT EVENTS */
-
-  function bindInput() {
-    document.querySelectorAll("[data-action]").forEach(button => {
-      button.addEventListener("click", () => {
-        handleAction(button.dataset.action);
-      });
-    });
-
-    DOM.subscreenContent.addEventListener("click", event => {
-
-      const levelButton = event.target.closest("[data-level]");
-
-      if (levelButton && !levelButton.disabled) {
-        startLevel(Number(levelButton.dataset.level));
-        return;
-      }
-
-      const settingButton = event.target.closest("[data-setting]");
-
-      if (settingButton) {
-        const setting = settingButton.dataset.setting;
-
-        if (setting === "motion") {
-          state.settings.reducedMotion =
-            !state.settings.reducedMotion;
-
-          openSettings();
-        }
-
-        if (setting === "sound") {
-          state.settings.sound = !state.settings.sound;
-          openSettings();
-          playTone(660);
-        }
-
-        if (setting === "fullscreen") {
-          toggleFullscreen();
-        }
-
-        return;
-      }
-
-      const gameButton =
-        event.target.closest("[data-game-action]");
-
-      if (!gameButton || gameButton.disabled) return;
-
-      const action = gameButton.dataset.gameAction;
-
-      if (action === "left") {
-        rotateMirror(-1);
-      }
-
-      if (action === "right") {
-        rotateMirror(1);
-      }
-
-      if (action === "next") {
-        startLevel(2);
-      }
-
-      if (action === "levels") {
-        openLevels();
-      }
-    });
-
-    window.addEventListener("keydown", handleKeyDown);
-  }
-
-  /* KEYBOARD CONTROLS */
-
-  function handleKeyDown(event) {
-    if (state.screen === "loading") return;
-
-    if (
-      event.key === "Escape" ||
-      event.key === "Backspace"
-    ) {
-      if (state.screen === "subscreen") {
-        showScreen("title");
-      }
-      return;
+  function handleGameAction(action) {
+    if (action === "left") {
+      rotateBy(-15);
+      playTone(520, 0.05);
     }
 
-    const gameVisible =
-      state.screen === "subscreen" &&
-      DOM.subscreenTitle.textContent.includes("SECTOR");
-
-    if (gameVisible && event.key === "ArrowLeft") {
-      event.preventDefault();
-      rotateMirror(-1);
+    if (action === "right") {
+      rotateBy(15);
+      playTone(620, 0.05);
     }
 
-    if (gameVisible && event.key === "ArrowRight") {
-      event.preventDefault();
-      rotateMirror(1);
+    if (action === "reset") {
+      startLevel(state.currentLevel);
     }
 
-    if (event.key === "Enter" && state.screen === "title") {
-      event.preventDefault();
-      startLevel(1);
+    if (action === "next") {
+      startLevel(2);
+    }
+
+    if (action === "levels") {
+      openLevels();
     }
   }
-
-  /* MAIN MENU ACTIONS */
 
   function handleAction(action) {
     switch (action) {
       case "play":
-        startLevel(1);
+        startLevel(
+          state.progress.level1Complete ? 2 : 1
+        );
         break;
 
       case "levels":
@@ -818,12 +1547,63 @@
         break;
 
       case "back":
+        if (
+          state.screen === "game" ||
+          (
+            state.screen === "subscreen" &&
+            DOM.subscreenTitle.textContent.startsWith("SECTOR")
+          )
+        ) {
+          openLevels();
+        } else {
+          showScreen("title");
+        }
+        break;
+
+      case "home":
         showScreen("title");
+        break;
+
+      default:
         break;
     }
   }
 
-  /* START APPLICATION */
+  function handleKeyDown(event) {
+    if (state.screen === "loading") return;
+
+    if (CONFIG.keys.back.includes(event.key)) {
+      if (
+        state.screen === "game" ||
+        state.screen === "subscreen"
+      ) {
+        if (
+          DOM.subscreenTitle.textContent.startsWith("SECTOR")
+        ) {
+          openLevels();
+        } else {
+          showScreen("title");
+        }
+      }
+
+      return;
+    }
+
+    if (
+      CONFIG.keys.confirm.includes(event.key) &&
+      state.screen === "title"
+    ) {
+      event.preventDefault();
+      handleAction("play");
+    }
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(
+      min,
+      Math.min(max, value)
+    );
+  }
 
   if (document.readyState === "loading") {
     document.addEventListener(
