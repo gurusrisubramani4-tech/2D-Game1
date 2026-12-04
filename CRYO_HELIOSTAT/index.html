@@ -1,13 +1,14 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#071321">
   <meta name="description" content="CRYO HELIOSTAT - A futuristic cryogenic physics puzzle game.">
 
-  <title>CRYO HELIOSTAT</title>
+  <title>CRYO HELIOSTAT | NORTHSTAR SYSTEMS</title>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +34,6 @@
   <header class="topbar">
 
     <a class="brand" href="#" aria-label="Cryo Heliostat home">
-
       <span class="brand-mark">
         <span></span>
         <span></span>
@@ -44,38 +44,25 @@
         NORTHSTAR
         <span>/ SYSTEMS</span>
       </span>
-
     </a>
 
     <div class="topbar-right">
-
       <span class="status-dot"></span>
-
-      <span class="system-status">
-        VAULT SYSTEMS ONLINE
-      </span>
-
+      <span class="system-status">VAULT SYSTEMS ONLINE</span>
       <span class="topbar-divider"></span>
-
-      <span class="build-label">
-        BUILD 1.0.0 // CRYO ARRAY
-      </span>
-
+      <span class="build-label">BUILD 1.0.0 // CRYO ARRAY</span>
     </div>
 
   </header>
-
 
   <!-- LOADING SCREEN -->
   <section id="loading-screen" class="loading-screen" aria-live="polite">
 
     <div class="loader-emblem">
-
       <div class="loader-ring ring-one"></div>
       <div class="loader-ring ring-two"></div>
       <div class="loader-core"></div>
       <div class="loader-spark"></div>
-
     </div>
 
     <p class="eyebrow">
@@ -93,17 +80,11 @@
     </div>
 
     <div class="loading-meta">
-
-      <span id="loading-message">
-        INITIALIZING VAULT SYSTEMS
-      </span>
-
+      <span id="loading-message">INITIALIZING VAULT SYSTEMS</span>
       <span id="loading-percent">00%</span>
-
     </div>
 
   </section>
-
 
   <!-- MAIN MENU -->
   <section id="title-screen" class="title-screen is-hidden">
@@ -111,25 +92,18 @@
     <div class="hero-copy">
 
       <div class="chapter-line">
-
         <span class="chapter-index">07</span>
-
         <span>THE CRYOGENIC ARRAY</span>
-
         <i></i>
-
         <span>PUZZLE PROTOCOL</span>
-
       </div>
 
-
-      <!-- Animated Game Title -->
+      <!-- Game Title -->
       <h1 class="hero-title">
         CRYO
         <br>
         <span>HELIOSTAT</span>
       </h1>
-
 
       <p class="hero-subtitle">
         CONTROL THE LIGHT.
@@ -137,57 +111,42 @@
         STABILIZE THE COLD.
       </p>
 
-
       <p class="hero-description">
         A precision light-routing puzzle buried deep beneath the ice.
         Align the mirrors. Keep the collectors alive.
         Every degree matters.
       </p>
 
-
       <!-- MAIN MENU BUTTONS -->
       <div class="hero-actions">
 
         <button class="menu-button primary" data-action="play">
-
           <span class="button-icon">▶</span>
           <span>PLAY GAME</span>
           <span class="button-arrow">↗</span>
-
         </button>
 
-
         <button class="menu-button" data-action="levels">
-
           <span class="button-icon">▦</span>
           <span>LEVEL SELECTION</span>
           <span class="button-arrow">↗</span>
-
         </button>
 
-
         <button class="menu-button" data-action="instructions">
-
           <span class="button-icon">⌁</span>
           <span>HOW TO PLAY</span>
           <span class="button-arrow">↗</span>
-
         </button>
 
-
         <button class="menu-button" data-action="settings">
-
           <span class="button-icon">⚙</span>
           <span>SETTINGS</span>
           <span class="button-arrow">↗</span>
-
         </button>
 
       </div>
 
-
       <div class="hero-footnote">
-
         <span class="keycap">ENTER</span>
         SELECT
 
@@ -195,22 +154,17 @@
 
         <span class="keycap">ESC</span>
         BACK
-
       </div>
 
     </div>
-
 
     <!-- FROZEN VAULT VISUAL -->
     <div class="hero-visual" aria-hidden="true">
 
       <div class="visual-label label-top">
-
         <span>FIG 07-A</span>
         <span>HELIOS ARRAY / SCHEMATIC</span>
-
       </div>
-
 
       <div class="vault-window">
 
@@ -221,20 +175,15 @@
 
         <div class="vault-floor"></div>
 
-
         <!-- Sun Source -->
         <div class="sun-source">
-
           <div class="sun-core"></div>
           <div class="sun-rays"></div>
-
         </div>
-
 
         <!-- Light Beams -->
         <div class="beam beam-a"></div>
         <div class="beam beam-b"></div>
-
 
         <!-- Mirrors -->
         <div class="mirror mirror-one">
@@ -245,15 +194,11 @@
           <i></i>
         </div>
 
-
         <!-- Collector -->
         <div class="collector">
-
           <div class="collector-core"></div>
           <div class="collector-ring"></div>
-
         </div>
-
 
         <!-- Ice Crystals -->
         <div class="frost-crystal crystal-one"></div>
@@ -263,65 +208,37 @@
 
       </div>
 
-
       <!-- SYSTEM INFORMATION -->
       <div class="visual-readout">
 
         <div>
-
           <span class="readout-key">CORE TEMP</span>
-
-          <strong>
-            −196.4°
-            <small>C</small>
-          </strong>
-
+          <strong>−196.4° <small>C</small></strong>
         </div>
 
-
         <div>
-
           <span class="readout-key">ARRAY STATUS</span>
-
-          <strong class="cyan-text">
-            STANDBY
-          </strong>
-
+          <strong class="cyan-text">STANDBY</strong>
         </div>
 
-
         <div>
-
           <span class="readout-key">LIGHT INDEX</span>
-
-          <strong>
-            00.00
-            <span class="unit">LUX</span>
-          </strong>
-
+          <strong>00.00 <span class="unit">LUX</span></strong>
         </div>
 
       </div>
 
-
       <div class="visual-label label-bottom">
-
         <span>SECTOR 04 / LOWER VAULT</span>
         <span>LAT 82° 14' N</span>
-
       </div>
 
     </div>
 
   </section>
 
-
   <!-- SUB SCREENS -->
-  <section
-    id="subscreen"
-    class="subscreen is-hidden"
-    aria-live="polite"
-  >
+  <section id="subscreen" class="subscreen is-hidden" aria-live="polite">
 
     <div class="subscreen-card">
 
@@ -329,44 +246,29 @@
         NORTHSTAR // OPERATIONS
       </div>
 
-      <h2 id="subscreen-title">
-        FIELD MANUAL
-      </h2>
+      <h2 id="subscreen-title">FIELD MANUAL</h2>
 
-      <!-- Dynamic content from game.js -->
+      <!-- Dynamic Content -->
       <div id="subscreen-content"></div>
 
-
       <!-- Back Button -->
-      <button
-        class="menu-button back-button"
-        data-action="back"
-      >
-
+      <button class="menu-button back-button" data-action="back">
         <span class="button-icon">←</span>
-
         <span>RETURN TO MAIN MENU</span>
-
       </button>
 
     </div>
 
   </section>
 
-
   <!-- FOOTER -->
   <footer class="footer-bar">
 
-    <span>
-      © 2089 NORTHSTAR SYSTEMS
-    </span>
+    <span>© 2089 NORTHSTAR SYSTEMS</span>
 
     <span class="footer-center">
-
       <i></i>
-
       CRYOGENIC ENVIRONMENT SIMULATION
-
     </span>
 
     <span>
@@ -377,7 +279,6 @@
   </footer>
 
 </main>
-
 
 <!-- GAME JAVASCRIPT -->
 <script src="game.js"></script>
