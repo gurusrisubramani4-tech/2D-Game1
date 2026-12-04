@@ -1,6 +1,8 @@
+
 /* =========================================================
    CRYO HELIOSTAT
-   LEVEL 1 - CRYOGENIC TRAINING VAULT
+   COMPLETE GAME ENGINE
+   LEVEL 1 + LEVEL 2
    Vanilla JavaScript + HTML5 Canvas
 ========================================================= */
 
@@ -8,13 +10,12 @@
   "use strict";
 
   const CONFIG = {
-    version: "3.0.0",
-    loadingDuration: 1450,
-    dayDuration: 120,
-    particleCount: 86,
-    initialEnergy: 65,
-    energyGain: 1.2,
-    energyLoss: 0.65
+    version: "4.0.0",
+    loadingDuration: 1200,
+    particleCount: 75,
+    level1Duration: 120,
+    level2Duration: 180,
+    initialEnergy: 65
   };
 
   const DOM = {
@@ -22,91 +23,49 @@
     loading: document.getElementById("loading-screen"),
     progress: document.getElementById("loading-progress"),
     percent: document.getElementById("loading-percent"),
-    message: document.getElementById("loading-message"),
     title: document.getElementById("title-screen"),
-    subscreen: document.getElementById("subscreen"),
-    subscreenTitle: document.getElementById("subscreen-title"),
-    subscreenContent: document.getElementById("subscreen-content")
+    subscreen: document.getElementById("subscreen")
   };
 
-  if (!DOM.canvas) return;
+  if (!DOM.canvas) {
+    console.error("CRYO HELIOSTAT: game-canvas not found.");
+    return;
+  }
 
   const ctx = DOM.canvas.getContext("2d");
+
   const STORAGE_KEY = "cryo-heliostat-progress-v2";
 
   const state = {
     screen: "loading",
     running: true,
+    paused: false,
     lastTime: 0,
     elapsed: 0,
-    width: 0,
-    height: 0,
+
+    width: 1,
+    height: 1,
     dpr: 1,
-
-    particles: [],
-    keys: new Set(),
-
-    settings: {
-      sound: true,
-      reducedMotion: false
-    },
-
-    progress: loadProgress(),
 
     currentLevel: 1,
     gameResult: "",
 
-    angle: -42,
-    energy: CONFIG.initialEnergy,
+    energy: 65,
     daySeconds: 0,
+    angle: -42,
 
-    gameCanvas: null,
-    gameCtx: null,
+    progress: loadProgress(),
 
-    sun: { x: 0, y: 0 },
-    mirror: { x: 0, y: 0 },
-    collector: {
-      x: 0,
-      y: 0,
-      radius: 25,
-      direction: 1
-    },
+    particles: [],
+    effects: [],
 
-    beamHit: false,
-    beamEnd: { x: 0, y: 0 },
-
-    tutorial: {
-      step: 0,
-      complete: false,
-      alignmentTime: 0,
-      message: ""
-    },
-
-    physics: {
-      trackMin: 0,
-      trackMax: 0,
-      mirrorSpeed: 35,
-      direction: 1,
-      valveOpen: true,
-
-      rotationMin: -70,
-      rotationMax: 70,
-
-      fractureZones: [],
-      fracturesEnabled: false,
-
-      warningDuration: 3,
-      activeDuration: 3,
-      cycleDuration: 12,
-
-      failed: false,
-      failureReason: "",
-
-      particles: []
-    }
+    level1: null,
+    level2: null
   };
 
-  /* STORAGE */
+  /* =========================================================
+     STORAGE
+  ========================================================= */
 
   function loadProgress() {
     try {
@@ -118,7 +77,7 @@
         level1Complete: saved.level1Complete === true,
         level2Complete: saved.level2Complete === true
       };
-    } catch (error) {
+    } catch {
       return {
         level1Complete: false,
         level2Complete: false
@@ -132,35 +91,70 @@
         STORAGE_KEY,
         JSON.stringify(state.progress)
       );
-    } catch (error) {}
+    } catch {}
   }
+
+  /* =========================================================
+     HELPERS
+  ========================================================= */
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
   }
 
-  function gameWidth() {
-    return state.gameCanvas
-      ? state.gameCanvas.clientWidth
-      : state.width;
+  function random(min, max) {
+    return Math.random() * (max - min) + min;
   }
 
-  function gameHeight() {
-    return state.gameCanvas
-      ? state.gameCanvas.clientHeight
-      : state.height;
+  function getW() {
+    return state.width;
   }
 
-  /* INITIALIZATION */
+  function getH() {
+    return state.height;
+  }
+
+  function distanceToSegment(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+
+    const length = dx * dx + dy * dy;
+
+    if (!length) return Math.hypot(px - ax, py - ay);
+
+    const t = clamp(
+      ((px - ax) * dx + (py - ay) * dy) / length,
+      0,
+      1
+    );
+
+    return Math.hypot(
+      px - (ax + t * dx),
+      py - (ay + t * dy)
+    );
+  }
+
+  function angleDifference(a, b) {
+    return Math.atan2(
+      Math.sin(a - b),
+      Math.cos(a - b)
+    );
+  }
+
+  /* =========================================================
+     INITIALIZATION
+  ========================================================= */
 
   function initialize() {
     resizeCanvas();
-    createAmbientParticles();
-    addGameStyles();
+    createParticles();
+    createInterface();
     bindInput();
-    startLoadingSequence();
 
     window.addEventListener("resize", resizeCanvas);
+
+    startLoading();
+
     requestAnimationFrame(gameLoop);
   }
 
@@ -188,807 +182,78 @@
       state.dpr, 0, 0
     );
 
-    resizeGameCanvas();
+    if (state.screen === "game") {
+      if (state.currentLevel === 1) {
+        initializeLevel1();
+      } else {
+        initializeLevel2();
+      }
+    }
   }
 
-  function createAmbientParticles() {
+  function createParticles() {
     state.particles = Array.from(
       { length: CONFIG.particleCount },
       () => ({
-        x: Math.random() * state.width,
-        y: Math.random() * state.height,
-        radius: Math.random() * 1.7 + 0.4,
-        speed: Math.random() * 12 + 4,
-        drift: (Math.random() - 0.5) * 8,
-        alpha: Math.random() * 0.4 + 0.1
+        x: random(0, getW()),
+        y: random(0, getH()),
+        radius: random(0.5, 2),
+        speed: random(5, 20),
+        alpha: random(0.1, 0.5)
       })
     );
   }
 
-  /* GAME LOOP */
+  /* =========================================================
+     LOADING
+  ========================================================= */
 
-  function gameLoop(timestamp) {
-    if (!state.running) return;
+  function startLoading() {
+    let value = 0;
 
-    const delta = state.lastTime
-      ? Math.min((timestamp - state.lastTime) / 1000, 0.05)
-      : 0;
+    const timer = setInterval(() => {
+      value += 10;
 
-    state.lastTime = timestamp;
-    state.elapsed += delta;
-
-    updateAmbient(delta);
-    updateIceParticles(delta);
-
-    if (state.screen === "game" && !state.gameResult) {
-      updateGame(delta);
-    }
-
-    renderMainScreen();
-
-    requestAnimationFrame(gameLoop);
-  }
-
-  function updateAmbient(delta) {
-    if (state.settings.reducedMotion) return;
-
-    state.particles.forEach(p => {
-      p.y -= p.speed * delta;
-      p.x += p.drift * delta;
-
-      if (p.y < -5) {
-        p.y = state.height + 5;
-        p.x = Math.random() * state.width;
+      if (DOM.progress) {
+        DOM.progress.style.width = value + "%";
       }
 
-      if (p.x < -5) p.x = state.width + 5;
-      if (p.x > state.width + 5) p.x = -5;
-    });
-  }
-
-  /* PHYSICS INITIALIZATION */
-
-  function initializePhysics() {
-    const w = gameWidth();
-    const h = gameHeight();
-    const physics = state.physics;
-
-    physics.trackMin = w * 0.12;
-    physics.trackMax = w * 0.88;
-
-    physics.direction = 1;
-    physics.valveOpen = true;
-
-    physics.failed = false;
-    physics.failureReason = "";
-
-    physics.fracturesEnabled = false;
-    physics.particles = [];
-
-    state.mirror.x = w * 0.42;
-    state.mirror.y = h * 0.72;
-
-    state.sun.x = w * 0.12;
-    state.sun.y = h * 0.17;
-
-    state.collector.x = w * 0.75;
-    state.collector.y = h * 0.72;
-    state.collector.direction = 1;
-
-    physics.fractureZones = [
-      { x: w * 0.28, width: 55, id: 1, offset: 0 },
-      { x: w * 0.57, width: 65, id: 2, offset: 4 },
-      { x: w * 0.78, width: 50, id: 3, offset: 8 }
-    ];
-  }
-
-  /* MIRROR TRACK */
-
-  function updateMirrorTrack(delta) {
-    const physics = state.physics;
-
-    if (!physics.valveOpen || physics.failed) return;
-
-    const oldX = state.mirror.x;
-
-    const movement =
-      physics.mirrorSpeed *
-      physics.direction *
-      delta;
-
-    const nextX = clamp(
-      oldX + movement,
-      physics.trackMin,
-      physics.trackMax
-    );
-
-    const distance = nextX - oldX;
-    const steps = Math.max(
-      1,
-      Math.ceil(Math.abs(distance) / 3)
-    );
-
-    for (let i = 1; i <= steps; i++) {
-      const testX =
-        oldX + distance * (i / steps);
-
-      if (checkMirrorFractureCollision(testX)) {
-        triggerPhysicsFailure(
-          "MIRROR ENTERED A BRITTLE FROST FRACTURE"
-        );
-        return;
-      }
-    }
-
-    state.mirror.x = nextX;
-
-    if (
-      state.mirror.x <= physics.trackMin ||
-      state.mirror.x >= physics.trackMax
-    ) {
-      physics.direction *= -1;
-    }
-  }
-
-  function toggleFrostValve() {
-    if (state.gameResult || state.physics.failed) return;
-
-    state.physics.direction *= -1;
-    state.physics.valveOpen = true;
-
-    createIceParticles(
-      state.mirror.x,
-      state.mirror.y,
-      16
-    );
-
-    playTone(620, 0.08);
-
-    showFeedback(
-      "FROST VALVE ACTIVATED — TRACK DIRECTION REVERSED",
-      "success"
-    );
-  }
-
-  /* FROST FRACTURE SYSTEM */
-
-  function getFractureCycle(zone) {
-    return (
-      (state.elapsed + zone.offset) %
-      state.physics.cycleDuration
-    );
-  }
-
-  function isFractureWarning(zone) {
-    if (!state.physics.fracturesEnabled) return false;
-
-    const cycle = getFractureCycle(zone);
-
-    return cycle < state.physics.warningDuration;
-  }
-
-  function isFractureActive(zone) {
-    if (!state.physics.fracturesEnabled) return false;
-
-    const cycle = getFractureCycle(zone);
-
-    return (
-      cycle >= state.physics.warningDuration &&
-      cycle <
-        state.physics.warningDuration +
-        state.physics.activeDuration
-    );
-  }
-
-  function checkMirrorFractureCollision(x) {
-    const physics = state.physics;
-
-    if (!physics.fracturesEnabled) return false;
-
-    const mirror = {
-      x: x - 18,
-      y: state.mirror.y - 12,
-      width: 36,
-      height: 24
-    };
-
-    return physics.fractureZones.some(zone => {
-      if (!isFractureActive(zone)) return false;
-
-      const hazard = {
-        x: zone.x,
-        y: gameHeight() * 0.72 - 20,
-        width: zone.width,
-        height: 40
-      };
-
-      return rectanglesOverlap(mirror, hazard);
-    });
-  }
-
-  function rectanglesOverlap(a, b) {
-    return (
-      a.x < b.x + b.width &&
-      a.x + a.width > b.x &&
-      a.y < b.y + b.height &&
-      a.y + a.height > b.y
-    );
-  }
-
-  function getActiveWarning() {
-    if (!state.physics.fracturesEnabled) return null;
-
-    return state.physics.fractureZones.find(
-      zone => isFractureWarning(zone)
-    ) || null;
-  }
-
-  /* MIRROR ROTATION */
-
-  function rotateBy(degrees) {
-    if (state.gameResult || state.physics.failed) return;
-
-    const previous = state.angle;
-
-    state.angle = clamp(
-      state.angle + degrees,
-      state.physics.rotationMin,
-      state.physics.rotationMax
-    );
-
-    if (state.angle !== previous) {
-      if (state.tutorial.step === 0) {
-        advanceTutorial(1);
+      if (DOM.percent) {
+        DOM.percent.textContent = value + "%";
       }
 
-      playTone(540, 0.05);
-    }
+      if (value >= 100) {
+        clearInterval(timer);
 
-    updateAngleDisplay();
-  }
+        if (DOM.loading) {
+          DOM.loading.style.display = "none";
+        }
 
-  /* TUTORIAL SYSTEM */
+        if (DOM.title) {
+          DOM.title.style.display = "";
+        }
 
-  const tutorialMessages = [
-    {
-      title: "STEP 1 — ROTATE THE MIRROR",
-      message:
-        "Use the ROTATE buttons or A / D keys to change the mirror angle. Try rotating it now.",
-      hint: "CONTROLS: A / D OR ROTATE BUTTONS"
-    },
-    {
-      title: "STEP 2 — SUNLIGHT REFLECTION",
-      message:
-        "The mirror redirects incoming sunlight. Watch the yellow beam as you adjust the mirror.",
-      hint: "AIM THE REFLECTED BEAM TOWARDS THE COLLECTOR"
-    },
-    {
-      title: "STEP 3 — ALIGN THE COLLECTOR",
-      message:
-        "The collector is moving along its rail. Adjust the mirror until the reflected beam touches it.",
-      hint: "GREEN BEAM = SUCCESSFUL ALIGNMENT"
-    },
-    {
-      title: "STEP 4 — MAINTAIN ILLUMINATION",
-      message:
-        "Keep the moving collector illuminated. The energy meter increases while the beam is connected.",
-      hint: "KEEP THE BEAM CONNECTED FOR 5 SECONDS"
-    },
-    {
-      title: "BASIC TRAINING COMPLETE",
-      message:
-        "Excellent! You have learned mirror alignment. Frost fracture hazards will now be activated. Watch for warnings.",
-      hint: "WARNING: YELLOW MEANS A FRACTURE IS APPROACHING"
-    }
-  ];
-
-  function advanceTutorial(step) {
-    if (state.tutorial.complete) return;
-
-    state.tutorial.step = clamp(
-      step,
-      0,
-      tutorialMessages.length - 1
-    );
-
-    const item = tutorialMessages[state.tutorial.step];
-
-    state.tutorial.message = item.message;
-
-    updateTutorialUI();
-
-    if (state.tutorial.step === 4) {
-      state.tutorial.complete = true;
-      state.physics.fracturesEnabled = true;
-
-      showFeedback(
-        "TRAINING COMPLETE — FROST FRACTURE SYSTEM ACTIVATED",
-        "warning"
-      );
-
-      playTone(820, 0.25);
-    }
-  }
-
-  function updateTutorial(delta) {
-    if (state.tutorial.complete) return;
-
-    if (
-      state.tutorial.step === 1 &&
-      state.beamHit
-    ) {
-      advanceTutorial(2);
-    }
-
-    if (
-      state.tutorial.step === 2 &&
-      state.beamHit
-    ) {
-      advanceTutorial(3);
-    }
-
-    if (state.tutorial.step === 3) {
-      if (state.beamHit) {
-        state.tutorial.alignmentTime += delta;
-      } else {
-        state.tutorial.alignmentTime = Math.max(
-          0,
-          state.tutorial.alignmentTime - delta * 0.5
-        );
+        state.screen = "menu";
       }
-
-      if (state.tutorial.alignmentTime >= 5) {
-        advanceTutorial(4);
-      }
-    }
-
-    updateTutorialUI();
-  }
-
-  function updateTutorialUI() {
-    const title = document.getElementById("tutorial-title");
-    const message = document.getElementById("tutorial-message");
-    const hint = document.getElementById("tutorial-hint");
-    const progress = document.getElementById("tutorial-progress");
-
-    const item = tutorialMessages[state.tutorial.step];
-
-    if (title) title.textContent = item.title;
-    if (message) message.textContent = item.message;
-    if (hint) hint.textContent = item.hint;
-
-    if (progress) {
-      progress.style.width =
-        `${(state.tutorial.step / 4) * 100}%`;
-    }
-  }  /* =========================================================
-     SUNLIGHT REFLECTION & COLLECTOR ALIGNMENT
-  ========================================================= */
-
-  function calculateReflection() {
-    const mirror = state.mirror;
-    const sun = state.sun;
-    const collector = state.collector;
-
-    const incomingX = mirror.x - sun.x;
-    const incomingY = mirror.y - sun.y;
-
-    const incomingAngle = Math.atan2(
-      incomingY,
-      incomingX
-    );
-
-    const mirrorAngle = state.angle * Math.PI / 180;
-
-    const reflectedAngle =
-      2 * mirrorAngle - incomingAngle;
-
-    const beamLength = Math.max(
-      gameWidth(),
-      gameHeight()
-    ) * 1.4;
-
-    const endX =
-      mirror.x + Math.cos(reflectedAngle) * beamLength;
-
-    const endY =
-      mirror.y + Math.sin(reflectedAngle) * beamLength;
-
-    const dx = endX - mirror.x;
-    const dy = endY - mirror.y;
-
-    const denominator = dx * dx + dy * dy;
-
-    const t = denominator === 0
-      ? 0
-      : clamp(
-          (
-            (collector.x - mirror.x) * dx +
-            (collector.y - mirror.y) * dy
-          ) / denominator,
-          0,
-          1
-        );
-
-    const closestX = mirror.x + t * dx;
-    const closestY = mirror.y + t * dy;
-
-    const distance = Math.hypot(
-      collector.x - closestX,
-      collector.y - closestY
-    );
-
-    state.beamHit = (
-      distance < collector.radius &&
-      t > 0
-    );
-
-    state.beamEnd.x = endX;
-    state.beamEnd.y = endY;
-
-    return state.beamHit;
-  }
-
-  /* =========================================================
-     COLLECTOR MOVEMENT
-  ========================================================= */
-
-  function updateCollector(delta) {
-    const collector = state.collector;
-    const physics = state.physics;
-
-    const difficulty = clamp(
-      state.daySeconds / CONFIG.dayDuration,
-      0,
-      1
-    );
-
-    const speed = 20 + difficulty * 48;
-
-    const minX = gameWidth() * 0.62;
-    const maxX = gameWidth() * 0.88;
-
-    collector.x +=
-      collector.direction * speed * delta;
-
-    if (collector.x >= maxX) {
-      collector.x = maxX;
-      collector.direction = -1;
-    }
-
-    if (collector.x <= minX) {
-      collector.x = minX;
-      collector.direction = 1;
-    }
-  }
-
-  /* =========================================================
-     GAME UPDATE
-  ========================================================= */
-
-  function updateGame(delta) {
-    if (state.physics.failed || state.gameResult) return;
-
-    updateMirrorTrack(delta);
-    if (state.physics.failed) return;
-
-    updateCollector(delta);
-
-    calculateReflection();
-
-    updateTutorial(delta);
-
-    updateFractureParticles(delta);
-
-    if (state.beamHit) {
-      state.energy = clamp(
-        state.energy + CONFIG.energyGain * delta,
-        0,
-        100
-      );
-    } else {
-      state.energy = clamp(
-        state.energy - CONFIG.energyLoss * delta,
-        0,
-        100
-      );
-    }
-
-    updateDayCycle(delta);
-    updateHUD();
-
-    if (state.energy <= 0) {
-      finishGame(
-        "lose",
-        "ENERGY DEPLETED — COLLECTOR LOST SUNLIGHT"
-      );
-      return;
-    }
-
-    if (state.daySeconds >= CONFIG.dayDuration) {
-      finishGame(
-        "win",
-        "12-HOUR CYCLE COMPLETE — VAULT STABILIZED"
-      );
-    }
-  }
-
-  /* =========================================================
-     12-HOUR DAY CYCLE
-  ========================================================= */
-
-  function updateDayCycle(delta) {
-    state.daySeconds += delta;
-
-    const progress = clamp(
-      state.daySeconds / CONFIG.dayDuration,
-      0,
-      1
-    );
-
-    const hour = Math.floor(progress * 12);
-    const minute = Math.floor(
-      ((progress * 12) % 1) * 60
-    );
-
-    const clock = document.getElementById("game-clock");
-
-    if (clock) {
-      clock.textContent =
-        `${String(hour).padStart(2, "0")}:` +
-        `${String(minute).padStart(2, "0")}`;
-    }
-  }
-
-  /* =========================================================
-     FRACTURE WARNING & COLLISION
-  ========================================================= */
-
-  function updateFractures() {
-    if (!state.tutorial.complete) return;
-
-    const warning = getActiveWarning();
-
-    const warningElement = document.getElementById(
-      "fracture-warning"
-    );
-
-    if (warningElement) {
-      if (warning) {
-        warningElement.textContent =
-          "⚠ FROST FRACTURE DETECTED — KEEP CLEAR";
-        warningElement.style.display = "block";
-      } else {
-        warningElement.style.display = "none";
-      }
-    }
-
-    if (state.physics.fracturesEnabled) {
-      const mirrorInsideHazard =
-        checkMirrorFractureCollision(state.mirror.x);
-
-      if (mirrorInsideHazard) {
-        triggerPhysicsFailure(
-          "MIRROR COLLIDED WITH AN ACTIVE FROST FRACTURE"
-        );
-      }
-    }
-  }
-
-  function triggerPhysicsFailure(reason) {
-    if (state.physics.failed) return;
-
-    state.physics.failed = true;
-    state.physics.failureReason = reason;
-
-    createIceParticles(
-      state.mirror.x,
-      state.mirror.y,
-      35
-    );
-
-    playTone(150, 0.45);
-
-    finishGame("lose", reason);
-  }
-
-  /* =========================================================
-     ICE PARTICLES
-  ========================================================= */
-
-  function createIceParticles(x, y, count) {
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 75 + 20;
-
-      state.physics.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: 1,
-        size: Math.random() * 3 + 1
-      });
-    }
-  }
-
-  function updateIceParticles(delta) {
-    const particles = state.physics.particles;
-
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-
-      p.x += p.vx * delta;
-      p.y += p.vy * delta;
-
-      p.vy += 15 * delta;
-      p.life -= delta * 0.8;
-
-      if (p.life <= 0) {
-        particles.splice(i, 1);
-      }
-    }
-  }
-
-  function updateFractureParticles(delta) {
-    updateIceParticles(delta);
-    updateFractures();
-  }
-
-  /* =========================================================
-     HUD UPDATE
-  ========================================================= */
-
-  function updateHUD() {
-    const energyValue = document.getElementById(
-      "energy-value"
-    );
-
-    const energyFill = document.getElementById(
-      "energy-fill"
-    );
-
-    const progressFill = document.getElementById(
-      "day-progress"
-    );
-
-    const alignmentStatus = document.getElementById(
-      "alignment-status"
-    );
-
-    if (energyValue) {
-      energyValue.textContent =
-        `${Math.round(state.energy)}%`;
-    }
-
-    if (energyFill) {
-      energyFill.style.width =
-        `${state.energy}%`;
-    }
-
-    if (progressFill) {
-      progressFill.style.width =
-        `${clamp(
-          (state.daySeconds / CONFIG.dayDuration) * 100,
-          0,
-          100
-        )}%`;
-    }
-
-    if (alignmentStatus) {
-      alignmentStatus.textContent =
-        state.beamHit ? "ALIGNED" : "NOT ALIGNED";
-
-      alignmentStatus.className =
-        state.beamHit ? "stable" : "warning";
-    }
-
-    updateAngleDisplay();
-  }
-
-  function updateAngleDisplay() {
-    const angleValue = document.getElementById(
-      "mirror-angle"
-    );
-
-    if (angleValue) {
-      angleValue.textContent =
-        `${Math.round(state.angle)}°`;
-    }
-  }
-
-  /* =========================================================
-     FEEDBACK MESSAGE
-  ========================================================= */
-
-  function showFeedback(message, type = "info") {
-    const feedback = document.getElementById(
-      "level-feedback"
-    );
-
-    if (!feedback) return;
-
-    feedback.textContent = message;
-    feedback.className =
-      `level-feedback ${type}`;
-  }
-
-  /* =========================================================
-     GAME RESULT
-  ========================================================= */
-
-  function finishGame(result, message) {
-    if (state.gameResult) return;
-
-    state.gameResult = result;
-
-    if (result === "win") {
-      state.progress.level1Complete = true;
-      saveProgress();
-
-      playTone(880, 0.3);
-    } else {
-      playTone(120, 0.5);
-    }
-
-    showResultScreen(result, message);
-  }
-
-  function showResultScreen(result, message) {
-    const overlay = document.getElementById(
-      "game-result"
-    );
-
-    if (!overlay) {
-      showFeedback(message, result === "win" ? "success" : "warning");
-      return;
-    }
-
-    overlay.style.display = "flex";
-
-    const heading = overlay.querySelector(
-      "#result-heading"
-    );
-
-    const description = overlay.querySelector(
-      "#result-description"
-    );
-
-    const nextButton = overlay.querySelector(
-      "#result-next"
-    );
-
-    if (heading) {
-      heading.textContent =
-        result === "win" ? "MISSION COMPLETE" : "MISSION FAILED";
-    }
-
-    if (description) {
-      description.textContent = message;
-    }
-
-    if (nextButton) {
-      nextButton.style.display =
-        result === "win" ? "inline-flex" : "none";
-    }
-  }  /* =========================================================
-     CANVAS RESIZE
-  ========================================================= */
-
-  function resizeGameCanvas() {
-    state.gameCanvas = DOM.canvas;
-    state.gameCtx = ctx;
+    }, CONFIG.loadingDuration / 10);
   }
 
   /* =========================================================
      GAME INTERFACE
   ========================================================= */
 
-  function addGameStyles() {
-    if (document.getElementById("cryo-game-styles")) return;
+  function createInterface() {
+    const parent = DOM.canvas.parentElement;
+
+    if (!parent) return;
+
+    if (getComputedStyle(parent).position === "static") {
+      parent.style.position = "relative";
+    }
+
+    if (document.getElementById("cryo-game-ui")) return;
 
     const style = document.createElement("style");
-    style.id = "cryo-game-styles";
 
     style.textContent = `
       .cryo-game-ui {
@@ -998,119 +263,167 @@
         display:none;
         flex-direction:column;
         justify-content:space-between;
-        padding:12px;
+        padding:10px;
         pointer-events:none;
-        font-family:monospace;
         color:#d9f5ff;
+        font-family:monospace;
       }
+
       .cryo-game-ui button {
         pointer-events:auto;
         cursor:pointer;
-        border:1px solid rgba(85,240,237,.4);
-        background:rgba(5,24,38,.92);
+        background:#092638;
         color:#8ff8ff;
-        padding:10px 14px;
+        border:1px solid #398ba7;
+        padding:9px 12px;
         font:10px monospace;
-        letter-spacing:1px;
       }
+
       .cryo-game-ui button:hover {
-        background:rgba(26,91,111,.95);
+        background:#15516a;
       }
+
+      .cryo-game-ui button:disabled {
+        opacity:.35;
+        cursor:not-allowed;
+        border-color:#ff6478;
+        color:#ff6478;
+      }
+
       .cryo-hud {
         display:grid;
         grid-template-columns:repeat(3,1fr);
-        gap:7px;
+        gap:6px;
       }
+
       .cryo-hud > div {
+        background:rgba(3,18,31,.92);
         padding:8px;
-        background:rgba(4,20,32,.88);
-        border:1px solid rgba(85,210,239,.25);
+        border:1px solid #24546c;
         font-size:9px;
       }
+
       .cryo-hud strong {
         display:block;
+        font-size:14px;
         margin-top:5px;
-        font-size:13px;
       }
+
       .cryo-bar {
         height:5px;
-        background:#173344;
-        margin-top:6px;
+        background:#173849;
+        margin-top:5px;
       }
+
       .cryo-bar i {
         display:block;
         height:100%;
         width:65%;
         background:#55f0ed;
       }
-      .cryo-tutorial {
-        padding:10px;
-        margin-top:8px;
-        background:rgba(4,20,32,.9);
-        border:1px solid rgba(85,210,239,.3);
-        font-size:10px;
-      }
-      .cryo-controls {
+
+      .cryo-controls,
+      .l2-controls {
         display:flex;
-        justify-content:center;
         flex-wrap:wrap;
-        gap:8px;
+        justify-content:center;
+        gap:5px;
         pointer-events:auto;
       }
-      .cryo-warning {
-        color:#ffd078;
-        text-align:center;
-        font-size:10px;
+
+      .cryo-panel {
+        margin-top:7px;
         padding:8px;
+        background:rgba(3,18,31,.94);
+        border:1px solid #24546c;
+        font-size:9px;
+        pointer-events:auto;
       }
+
+      .l2-energy {
+        display:grid;
+        grid-template-columns:1fr 1fr;
+        gap:8px;
+      }
+
+      .l2-energy > div {
+        padding:7px;
+        background:#102f43;
+      }
+
+      .l2-energy strong {
+        display:block;
+        font-size:14px;
+        margin:5px 0;
+      }
+
+      .l2-status {
+        display:flex;
+        justify-content:space-between;
+        flex-wrap:wrap;
+        gap:8px;
+        padding:8px 0;
+        color:#7ddfff;
+      }
+
+      .l2-controls {
+        margin-top:7px;
+      }
+
+      .l2-controls button.selected {
+        background:#17647b;
+        border-color:#a1f7ff;
+      }
+
+      .cryo-warning {
+        padding:7px;
+        text-align:center;
+        color:#ffd078;
+        font-size:10px;
+      }
+
       .cryo-result {
         position:absolute;
         inset:0;
-        z-index:20;
+        z-index:30;
         display:none;
         align-items:center;
         justify-content:center;
-        background:rgba(2,12,23,.92);
-        text-align:center;
+        background:rgba(2,12,23,.94);
         padding:20px;
         pointer-events:auto;
+        text-align:center;
       }
+
       .cryo-result-card {
         max-width:380px;
         width:100%;
         padding:25px;
         background:#0b2638;
         border:1px solid #55d2ef;
+        color:#d9f5ff;
       }
+
       .cryo-result-card h2 {
         color:#8ff8ff;
-        letter-spacing:2px;
       }
+
       .cryo-result-card button {
-        margin:8px 4px 0;
+        margin:5px;
       }
+
       @media(max-width:600px) {
-        .cryo-game-ui { padding:6px; }
-        .cryo-hud > div { padding:5px; font-size:8px; }
-        .cryo-hud strong { font-size:10px; }
-        .cryo-controls button { padding:8px; }
+        .cryo-game-ui { padding:5px; }
+        .cryo-hud > div { padding:5px; }
+        .cryo-hud strong { font-size:11px; }
+        .cryo-game-ui button { padding:7px 8px; }
       }
     `;
 
     document.head.appendChild(style);
 
-    createGameInterface();
-  }
-
-  function createGameInterface() {
-    const parent = DOM.canvas.parentElement;
-    if (!parent) return;
-
-    if (getComputedStyle(parent).position === "static") {
-      parent.style.position = "relative";
-    }
-
     const ui = document.createElement("div");
+
     ui.className = "cryo-game-ui";
     ui.id = "cryo-game-ui";
 
@@ -1124,6 +437,7 @@
               <i id="energy-fill"></i>
             </div>
           </div>
+
           <div>
             VAULT CLOCK
             <strong id="game-clock">00:00</strong>
@@ -1131,6 +445,7 @@
               <i id="day-progress"></i>
             </div>
           </div>
+
           <div>
             MIRROR ANGLE
             <strong id="mirror-angle">-42°</strong>
@@ -1138,21 +453,61 @@
           </div>
         </div>
 
-        <div class="cryo-tutorial">
-          <strong id="tutorial-title">STEP 1 — ROTATE THE MIRROR</strong>
-          <p id="tutorial-message">
-            Rotate the mirror to redirect sunlight.
-          </p>
-          <small id="tutorial-hint">
-            CONTROLS: A / D OR ROTATE BUTTONS
-          </small>
-          <div class="cryo-bar">
-            <i id="tutorial-progress"></i>
+        <div id="level2-panel" class="cryo-panel" style="display:none">
+          <div class="l2-energy">
+            <div>
+              UPPER COLLECTOR
+              <strong id="l2-energy-0">100%</strong>
+              <div class="cryo-bar">
+                <i id="l2-fill-0"></i>
+              </div>
+            </div>
+
+            <div>
+              LOWER COLLECTOR
+              <strong id="l2-energy-1">100%</strong>
+              <div class="cryo-bar">
+                <i id="l2-fill-1"></i>
+              </div>
+            </div>
+          </div>
+
+          <div class="l2-status">
+            <span id="l2-emp-status">EMP STANDBY</span>
+            <span id="l2-fracture-status">FRACTURES STABLE</span>
+          </div>
+
+          <div class="l2-controls">
+            <button data-l2-switch="0">UPPER VALVE</button>
+            <button data-l2-switch="1">LOWER VALVE</button>
+            <button data-l2-switch="2">CENTRAL VALVE</button>
+          </div>
+
+          <div class="l2-controls">
+            <button data-l2-mirror="0">MIRROR 1</button>
+            <button data-l2-mirror="1">MIRROR 2</button>
+            <button data-l2-mirror="2">MIRROR 3</button>
+            <button data-l2-mirror="3">MIRROR 4</button>
+            <button data-l2-rotate="-5">ROTATE -</button>
+            <button data-l2-rotate="5">ROTATE +</button>
+          </div>
+
+          <div id="l2-message" class="cryo-warning">
+            DUAL VAULT ONLINE
           </div>
         </div>
 
-        <div id="fracture-warning"
-          class="cryo-warning"
+        <div id="tutorial-panel" class="cryo-panel">
+          <strong id="tutorial-title">TRAINING VAULT</strong>
+          <p id="tutorial-message">
+            Rotate your mirror to redirect sunlight.
+          </p>
+          <small id="tutorial-hint">
+            USE A / D TO ROTATE
+          </small>
+        </div>
+
+        <div id="fracture-warning" class="cryo-warning"
           style="display:none">
           FROST FRACTURE WARNING
         </div>
@@ -1163,8 +518,8 @@
       </div>
 
       <div class="cryo-controls">
-        <button data-action="rotate-left">ROTATE LEFT</button>
-        <button data-action="rotate-right">ROTATE RIGHT</button>
+        <button data-action="left">ROTATE LEFT</button>
+        <button data-action="right">ROTATE RIGHT</button>
         <button data-action="valve">FROST VALVE</button>
         <button data-action="pause">PAUSE</button>
         <button data-action="exit">EXIT</button>
@@ -1172,6 +527,7 @@
     `;
 
     const result = document.createElement("div");
+
     result.className = "cryo-result";
     result.id = "game-result";
 
@@ -1187,122 +543,1067 @@
     parent.appendChild(ui);
     parent.appendChild(result);
 
-    ui.querySelector('[data-action="rotate-left"]')
-      .addEventListener("click", () => rotateBy(-5));
+    ui.querySelector('[data-action="left"]').onclick =
+      () => rotateMirror(-5);
 
-    ui.querySelector('[data-action="rotate-right"]')
-      .addEventListener("click", () => rotateBy(5));
+    ui.querySelector('[data-action="right"]').onclick =
+      () => rotateMirror(5);
 
-    ui.querySelector('[data-action="valve"]')
-      .addEventListener("click", toggleFrostValve);
+    ui.querySelector('[data-action="valve"]').onclick =
+      toggleLevel1Valve;
 
-    ui.querySelector('[data-action="pause"]')
-      .addEventListener("click", togglePause);
+    ui.querySelector('[data-action="pause"]').onclick =
+      togglePause;
 
-    ui.querySelector('[data-action="exit"]')
-      .addEventListener("click", exitGame);
+    ui.querySelector('[data-action="exit"]').onclick =
+      exitGame;
 
-    document.getElementById("result-retry")
-      .addEventListener("click", startLevel);
+    ui.querySelectorAll("[data-l2-switch]").forEach(button => {
+      button.onclick = () => useLevel2Switch(
+        Number(button.dataset.l2Switch)
+      );
+    });
 
-    document.getElementById("result-next")
-      .addEventListener("click", () => {
-        showFeedback(
-          "NEXT LEVEL IS NOT AVAILABLE YET",
-          "warning"
-        );
-      });
+    ui.querySelectorAll("[data-l2-mirror]").forEach(button => {
+      button.onclick = () => selectLevel2Mirror(
+        Number(button.dataset.l2Mirror)
+      );
+    });
+
+    ui.querySelectorAll("[data-l2-rotate]").forEach(button => {
+      button.onclick = () => rotateLevel2Mirror(
+        Number(button.dataset.l2Rotate)
+      );
+    });
+
+    document.getElementById("result-retry").onclick =
+      () => startLevel(state.currentLevel);
+
+    document.getElementById("result-next").onclick =
+      () => startLevel(2);
   }
 
   /* =========================================================
-     LOADING
+     LEVEL 1 INITIALIZATION
   ========================================================= */
 
-  function startLoadingSequence() {
-    let progress = 0;
+  function initializeLevel1() {
+    const w = getW();
+    const h = getH();
 
-    const timer = setInterval(() => {
-      progress += 10;
+    state.level1 = {
+      mirror: {
+        x: w * .42,
+        y: h * .70,
+        angle: -42,
+        direction: 1
+      },
 
-      if (DOM.progress) {
-        DOM.progress.style.width = `${progress}%`;
-      }
+      collector: {
+        x: w * .78,
+        y: h * .70,
+        direction: 1,
+        radius: 23
+      },
 
-      if (DOM.percent) {
-        DOM.percent.textContent = `${progress}%`;
-      }
+      energy: CONFIG.initialEnergy,
+      beamHit: false,
 
-      if (progress >= 100) {
-        clearInterval(timer);
+      fractures: [
+        { x: w * .28, offset: 0 },
+        { x: w * .57, offset: 4 },
+        { x: w * .78, offset: 8 }
+      ],
 
-        if (DOM.loading) {
-          DOM.loading.style.display = "none";
+      fractureCycle: 12,
+      warning: 3,
+      active: 3,
+
+      elapsed: 0,
+      alignmentTime: 0
+    };
+
+    state.energy = CONFIG.initialEnergy;
+    state.angle = -42;
+    state.daySeconds = 0;
+
+    showFeedback("LEVEL 1 TRAINING VAULT READY");
+  }
+
+  /* =========================================================
+     LEVEL 2 INITIALIZATION
+  ========================================================= */
+
+  function initializeLevel2() {
+    const w = getW();
+    const h = getH();
+
+    state.level2 = {
+      elapsed: 0,
+
+      dayDuration: CONFIG.level2Duration,
+
+      energy: [100, 100],
+
+      collectors: [
+        {
+          x: w * .82,
+          y: h * .39,
+          direction: -1,
+          radius: 18
+        },
+        {
+          x: w * .82,
+          y: h * .75,
+          direction: -1,
+          radius: 18
         }
+      ],
 
-        if (DOM.title) {
-          DOM.title.style.display = "";
+      mirrors: [
+        {
+          x: w * .27,
+          y: h * .39,
+          angle: 20,
+          lane: 0,
+          speed: 35
+        },
+        {
+          x: w * .55,
+          y: h * .39,
+          angle: 0,
+          lane: 0,
+          speed: -25
+        },
+        {
+          x: w * .27,
+          y: h * .75,
+          angle: 20,
+          lane: 1,
+          speed: 35
+        },
+        {
+          x: w * .55,
+          y: h * .75,
+          angle: 0,
+          lane: 1,
+          speed: -25
         }
-      }
-    }, CONFIG.loadingDuration / 10);
+      ],
+
+      switches: [
+        { name: "UPPER VALVE", direction: 1 },
+        { name: "LOWER VALVE", direction: 1 },
+        { name: "CENTRAL VALVE", direction: 1 }
+      ],
+
+      selectedMirror: 0,
+      lastUsedSwitch: 0,
+
+      emp: {
+        timer: 19,
+        warning: false,
+        active: false,
+        warningRemaining: 0,
+        lockRemaining: 0,
+        lockedSwitch: -1,
+        interval: 22,
+        warningDuration: 3,
+        lockDuration: 6
+      },
+
+      fractures: [
+        { x: w * .40, lane: 0, offset: 0 },
+        { x: w * .68, lane: 0, offset: 3 },
+        { x: w * .40, lane: 1, offset: 2 },
+        { x: w * .68, lane: 1, offset: 5 }
+      ],
+
+      fractureCycle: 10,
+      fractureWarning: 3,
+      fractureActive: 2,
+
+      beamHits: [false, false],
+      beamPaths: [[], []]
+    };
+
+    state.energy = 100;
+    state.daySeconds = 0;
+    state.angle = 20;
+
+    showFeedback("DUAL TARGET VAULT ONLINE");
+    updateLevel2HUD();
   }
 
   /* =========================================================
      START LEVEL
   ========================================================= */
 
-  function startLevel() {
+  function startLevel(level = 1) {
+    state.currentLevel = level;
     state.screen = "game";
+
     state.gameResult = "";
+    state.paused = false;
 
     state.elapsed = 0;
     state.daySeconds = 0;
 
-    state.energy = CONFIG.initialEnergy;
-    state.angle = -42;
-
-    state.tutorial = {
-      step: 0,
-      complete: false,
-      alignmentTime: 0,
-      message: ""
-    };
-
-    initializePhysics();
-    calculateReflection();
-
     const ui = document.getElementById("cryo-game-ui");
     const result = document.getElementById("game-result");
+
+    const panel = document.getElementById("level2-panel");
+    const tutorial = document.getElementById("tutorial-panel");
 
     if (ui) ui.style.display = "flex";
     if (result) result.style.display = "none";
 
+    if (panel) {
+      panel.style.display = level === 2 ? "block" : "none";
+    }
+
+    if (tutorial) {
+      tutorial.style.display = level === 1 ? "block" : "none";
+    }
+
     if (DOM.title) DOM.title.style.display = "none";
     if (DOM.subscreen) DOM.subscreen.style.display = "none";
 
-    updateTutorialUI();
+    if (level === 1) {
+      initializeLevel1();
+    } else {
+      initializeLevel2();
+    }
+
     updateHUD();
   }
 
   /* =========================================================
-     PAUSE / EXIT
+     LEVEL 1 — MIRROR CONTROL
   ========================================================= */
 
-  let paused = false;
+  function rotateMirror(degrees) {
+    if (
+      state.screen !== "game" ||
+      state.gameResult ||
+      state.paused
+    ) return;
+
+    if (state.currentLevel === 1) {
+      const l1 = state.level1;
+
+      l1.mirror.angle = clamp(
+        l1.mirror.angle + degrees,
+        -70,
+        70
+      );
+
+      state.angle = l1.mirror.angle;
+    } else {
+      rotateLevel2Mirror(degrees);
+    }
+
+    playTone(550, .05);
+    updateHUD();
+  }
+
+  function toggleLevel1Valve() {
+    if (
+      state.currentLevel !== 1 ||
+      state.gameResult ||
+      state.paused
+    ) return;
+
+    state.level1.mirror.direction *= -1;
+
+    showFeedback("FROST VALVE ACTIVATED");
+    playTone(620, .1);
+  }
+
+  /* =========================================================
+     LEVEL 1 — REFLECTION
+  ========================================================= */
+
+  function calculateLevel1Beam() {
+    const l1 = state.level1;
+
+    const sun = {
+      x: getW() * .12,
+      y: getH() * .17
+    };
+
+    const mirror = l1.mirror;
+    const collector = l1.collector;
+
+    const incoming = Math.atan2(
+      mirror.y - sun.y,
+      mirror.x - sun.x
+    );
+
+    const reflected =
+      2 * mirror.angle * Math.PI / 180 - incoming;
+
+    const end = {
+      x: mirror.x + Math.cos(reflected) * getW() * 1.5,
+      y: mirror.y + Math.sin(reflected) * getW() * 1.5
+    };
+
+    l1.beamHit =
+      distanceToSegment(
+        collector.x,
+        collector.y,
+        mirror.x,
+        mirror.y,
+        end.x,
+        end.y
+      ) < collector.radius;
+
+    l1.beamEnd = end;
+  }
+
+  /* =========================================================
+     LEVEL 1 — UPDATE
+  ========================================================= */
+
+  function updateLevel1(delta) {
+    const l1 = state.level1;
+
+    l1.elapsed += delta;
+    state.daySeconds += delta;
+
+    const w = getW();
+
+    const oldX = l1.mirror.x;
+
+    l1.mirror.x +=
+      l1.mirror.direction * 35 * delta;
+
+    if (l1.mirror.x < w * .12 || l1.mirror.x > w * .65) {
+      l1.mirror.x = clamp(l1.mirror.x, w * .12, w * .65);
+      l1.mirror.direction *= -1;
+    }
+
+    const speed = 25 + state.daySeconds * .25;
+
+    l1.collector.x += l1.collector.direction * speed * delta;
+
+    if (l1.collector.x > w * .88) {
+      l1.collector.x = w * .88;
+      l1.collector.direction = -1;
+    }
+
+    if (l1.collector.x < w * .62) {
+      l1.collector.x = w * .62;
+      l1.collector.direction = 1;
+    }
+
+    calculateLevel1Beam();
+
+    l1.energy = clamp(
+      l1.energy + (l1.beamHit ? 1.2 : -.65) * delta,
+      0,
+      100
+    );
+
+    state.energy = l1.energy;
+
+    const warning = l1.fractures.some(
+      z => getLevel1Fracture(z) === "warning"
+    );
+
+    const collision = l1.fractures.some(z =>
+      getLevel1Fracture(z) === "active" &&
+      Math.abs(z.x - l1.mirror.x) < 22
+    );
+
+    if (collision) {
+      finishGame("lose", "FROST FRACTURE COLLISION");
+      return;
+    }
+
+    const warningElement = document.getElementById("fracture-warning");
+
+    if (warningElement) {
+      warningElement.style.display = warning ? "block" : "none";
+    }
+
+    updateHUD();
+
+    if (l1.energy <= 0) {
+      finishGame("lose", "ENERGY DEPLETED");
+      return;
+    }
+
+    if (state.daySeconds >= CONFIG.level1Duration) {
+      finishGame("win", "LEVEL 1 — TRAINING VAULT STABILIZED");
+    }
+  }
+
+  function getLevel1Fracture(zone) {
+    const cycle =
+      (state.daySeconds + zone.offset) % state.level1.fractureCycle;
+
+    if (cycle < state.level1.warning) return "warning";
+
+    if (cycle < state.level1.warning + state.level1.active) {
+      return "active";
+    }
+
+    return "safe";
+  }
+
+  /* =========================================================
+     LEVEL 2 — SWITCH SYSTEM
+  ========================================================= */
+
+  function useLevel2Switch(id) {
+    const l2 = state.level2;
+
+    if (!l2 || state.gameResult || state.paused) return;
+
+    if (l2.emp.active && l2.emp.lockedSwitch === id) {
+      showLevel2Message("⚡ EMP LOCK — SWITCH UNAVAILABLE");
+      playTone(160, .1);
+      return;
+    }
+
+    l2.lastUsedSwitch = id;
+    l2.switches[id].direction *= -1;
+
+    if (id === 0) {
+      l2.mirrors[0].speed *= -1;
+      l2.mirrors[1].speed *= -1;
+    }
+
+    if (id === 1) {
+      l2.mirrors[2].speed *= -1;
+      l2.mirrors[3].speed *= -1;
+    }
+
+    if (id === 2) {
+      l2.mirrors.forEach(m => {
+        m.speed *= -1;
+      });
+    }
+
+    showLevel2Message(
+      l2.switches[id].name + " — TRACK REVERSED"
+    );
+
+    playTone(650, .1);
+    updateLevel2HUD();
+  }
+
+  function selectLevel2Mirror(id) {
+    const l2 = state.level2;
+
+    if (!l2 || state.gameResult || state.paused) return;
+
+    l2.selectedMirror = id;
+
+    updateLevel2HUD();
+
+    showLevel2Message(`MIRROR ${id + 1} SELECTED`);
+  }
+
+  function rotateLevel2Mirror(degrees) {
+    const l2 = state.level2;
+
+    if (!l2 || state.gameResult || state.paused) return;
+
+    const mirror = l2.mirrors[l2.selectedMirror];
+
+    mirror.angle = clamp(
+      mirror.angle + degrees,
+      -65,
+      65
+    );
+
+    state.angle = mirror.angle;
+
+    showLevel2Message(
+      `MIRROR ${l2.selectedMirror + 1}: ${Math.round(mirror.angle)}°`
+    );
+
+    updateLevel2HUD();
+  }
+
+  /* =========================================================
+     LEVEL 2 — EMP PULSE
+  ========================================================= */
+
+  function updateEMP(delta) {
+    const emp = state.level2.emp;
+
+    if (emp.active) {
+      emp.lockRemaining -= delta;
+
+      if (emp.lockRemaining <= 0) {
+        emp.active = false;
+        emp.lockedSwitch = -1;
+        emp.timer = emp.interval;
+
+        showLevel2Message(
+          "EMP RELEASED — ALL SWITCHES ONLINE"
+        );
+
+        playTone(720, .12);
+      }
+
+      return;
+    }
+
+    if (emp.warning) {
+      emp.warningRemaining -= delta;
+
+      if (emp.warningRemaining <= 0) {
+        emp.warning = false;
+        emp.active = true;
+
+        emp.lockRemaining = emp.lockDuration;
+
+        emp.lockedSwitch = state.level2.lastUsedSwitch;
+
+        showLevel2Message(
+          "⚡ EMP ACTIVE — " +
+          state.level2.switches[emp.lockedSwitch].name +
+          " LOCKED"
+        );
+
+        playTone(140, .3);
+      }
+
+      return;
+    }
+
+    emp.timer -= delta;
+
+    if (emp.timer <= emp.warningDuration) {
+      emp.warning = true;
+      emp.warningRemaining = emp.warningDuration;
+
+      showLevel2Message(
+        "⚡ EMP WARNING — INCOMING ELECTRICAL PULSE"
+      );
+
+      playTone(440, .15);
+    }
+  }
+
+  /* =========================================================
+     LEVEL 2 — FROST FRACTURES
+  ========================================================= */
+
+  function getLevel2Fracture(zone) {
+    const l2 = state.level2;
+
+    const cycle =
+      (l2.elapsed + zone.offset) % l2.fractureCycle;
+
+    if (cycle < l2.fractureWarning) return "warning";
+
+    if (
+      cycle <
+      l2.fractureWarning + l2.fractureActive
+    ) return "active";
+
+    return "safe";
+  }
+
+  function checkLevel2Fractures() {
+    const l2 = state.level2;
+
+    for (const mirror of l2.mirrors) {
+      for (const zone of l2.fractures) {
+        if (zone.lane !== mirror.lane) continue;
+
+        if (
+          getLevel2Fracture(zone) === "active" &&
+          Math.abs(mirror.x - zone.x) < 20
+        ) {
+          finishGame(
+            "lose",
+            "DANGEROUS FROST FRACTURE — MECHANISM DESTROYED"
+          );
+
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /* =========================================================
+     LEVEL 2 — MIRROR MOVEMENT
+  ========================================================= */
+
+  function updateLevel2Mirrors(delta) {
+    const l2 = state.level2;
+    const w = getW();
+
+    for (const mirror of l2.mirrors) {
+      const oldX = mirror.x;
+
+      mirror.x += mirror.speed * delta;
+
+      const minX = w * .12;
+      const maxX = w * .66;
+
+      if (mirror.x <= minX) {
+        mirror.x = minX;
+        mirror.speed = Math.abs(mirror.speed);
+      }
+
+      if (mirror.x >= maxX) {
+        mirror.x = maxX;
+        mirror.speed = -Math.abs(mirror.speed);
+      }
+
+      const distance = mirror.x - oldX;
+      const steps = Math.max(
+        1,
+        Math.ceil(Math.abs(distance) / 3)
+      );
+
+      for (let i = 1; i <= steps; i++) {
+        const x = oldX + distance * i / steps;
+
+        const hit = l2.fractures.some(zone =>
+          zone.lane === mirror.lane &&
+          getLevel2Fracture(zone) === "active" &&
+          Math.abs(zone.x - x) < 20
+        );
+
+        if (hit) {
+          finishGame(
+            "lose",
+            "MIRROR COLLIDED WITH AN ACTIVE FROST FRACTURE"
+          );
+
+          return;
+        }
+      }
+    }
+  }
+
+  /* =========================================================
+     LEVEL 2 — COLLECTOR MOVEMENT
+  ========================================================= */
+
+  function updateLevel2Collectors(delta) {
+    const l2 = state.level2;
+    const w = getW();
+
+    l2.collectors.forEach(collector => {
+      const difficulty = clamp(
+        l2.elapsed / l2.dayDuration,
+        0,
+        1
+      );
+
+      const speed = 72 + difficulty * 35;
+
+      collector.x += collector.direction * speed * delta;
+
+      if (collector.x >= w * .91) {
+        collector.x = w * .91;
+        collector.direction = -1;
+      }
+
+      if (collector.x <= w * .72) {
+        collector.x = w * .72;
+        collector.direction = 1;
+      }
+    });
+  }
+
+  /* =========================================================
+     LEVEL 2 — SPLIT SUNLIGHT
+  ========================================================= */
+
+  function calculateLevel2Beams() {
+    const l2 = state.level2;
+
+    const w = getW();
+    const h = getH();
+
+    const sun = {
+      x: w * .07,
+      y: h * .17
+    };
+
+    l2.collectors.forEach((collector, lane) => {
+      const mirrors = l2.mirrors.filter(
+        m => m.lane === lane
+      );
+
+      const first = mirrors[0];
+      const second = mirrors[1];
+
+      const incoming = Math.atan2(
+        first.y - sun.y,
+        first.x - sun.x
+      );
+
+      const firstReflection =
+        2 * first.angle * Math.PI / 180 - incoming;
+
+      const firstEnd = {
+        x: first.x + Math.cos(firstReflection) * 100,
+        y: first.y + Math.sin(firstReflection) * 100
+      };
+
+      const secondIncoming = Math.atan2(
+        second.y - firstEnd.y,
+        second.x - firstEnd.x
+      );
+
+      const secondReflection =
+        2 * second.angle * Math.PI / 180 -
+        secondIncoming;
+
+      const beamLength = Math.max(w, h) * 1.5;
+
+      const end = {
+        x: second.x + Math.cos(secondReflection) * beamLength,
+        y: second.y + Math.sin(secondReflection) * beamLength
+      };
+
+      const targetAngle = Math.atan2(
+        collector.y - second.y,
+        collector.x - second.x
+      );
+
+      const beamError = Math.abs(
+        angleDifference(secondReflection, targetAngle)
+      );
+
+      const beamDistance = distanceToSegment(
+        collector.x,
+        collector.y,
+        second.x,
+        second.y,
+        end.x,
+        end.y
+      );
+
+      const aligned =
+        beamError < .15 &&
+        beamDistance < collector.radius + 3;
+
+      l2.beamHits[lane] = aligned;
+
+      l2.beamPaths[lane] = [
+        sun,
+        first,
+        second,
+        end
+      ];
+    });
+  }
+
+  /* =========================================================
+     LEVEL 2 — GAME UPDATE
+  ========================================================= */
+
+  function updateLevel2(delta) {
+    const l2 = state.level2;
+
+    if (!l2 || state.gameResult || state.paused) return;
+
+    l2.elapsed += delta;
+    state.daySeconds += delta;
+
+    updateEMP(delta);
+
+    updateLevel2Mirrors(delta);
+
+    if (state.gameResult) return;
+
+    updateLevel2Collectors(delta);
+
+    calculateLevel2Beams();
+
+    if (checkLevel2Fractures()) return;
+
+    l2.beamHits.forEach((hit, index) => {
+      if (hit) {
+        l2.energy[index] = clamp(
+          l2.energy[index] + 2.8 * delta,
+          0,
+          100
+        );
+      } else {
+        l2.energy[index] = clamp(
+          l2.energy[index] - 1.1 * delta,
+          0,
+          100
+        );
+      }
+    });
+
+    if (l2.energy.some(value => value <= 0)) {
+      finishGame(
+        "lose",
+        "COLLECTOR ENERGY DEPLETED — DUAL VAULT FAILURE"
+      );
+
+      return;
+    }
+
+    if (state.daySeconds >= l2.dayDuration) {
+      finishGame(
+        "win",
+        "12-HOUR DAY COMPLETE — BOTH VAULTS STABILIZED"
+      );
+
+      return;
+    }
+
+    updateLevel2HUD();
+  }
+
+  /* =========================================================
+     LEVEL 2 HUD
+  ========================================================= */
+
+  function updateLevel2HUD() {
+    const l2 = state.level2;
+
+    if (!l2) return;
+
+    l2.energy.forEach((energy, index) => {
+      const value = document.getElementById(
+        `l2-energy-${index}`
+      );
+
+      const fill = document.getElementById(
+        `l2-fill-${index}`
+      );
+
+      if (value) {
+        value.textContent = Math.round(energy) + "%";
+      }
+
+      if (fill) {
+        fill.style.width = energy + "%";
+
+        fill.style.background =
+          energy < 25 ? "#ff6577" : "#55f0ed";
+      }
+    });
+
+    const empStatus = document.getElementById(
+      "l2-emp-status"
+    );
+
+    if (empStatus) {
+      if (l2.emp.active) {
+        empStatus.textContent =
+          `⚡ EMP LOCK: ${l2.switches[l2.emp.lockedSwitch].name} ${Math.ceil(l2.emp.lockRemaining)}s`;
+
+        empStatus.style.color = "#65aaff";
+      } else if (l2.emp.warning) {
+        empStatus.textContent =
+          `⚡ EMP WARNING: ${Math.ceil(l2.emp.warningRemaining)}s`;
+
+        empStatus.style.color = "#ffd078";
+      } else {
+        empStatus.textContent =
+          `EMP NEXT PULSE: ${Math.ceil(l2.emp.timer)}s`;
+
+        empStatus.style.color = "#82eaff";
+      }
+    }
+
+    const fractureStatus = document.getElementById(
+      "l2-fracture-status"
+    );
+
+    if (fractureStatus) {
+      const active = l2.fractures.some(
+        z => getLevel2Fracture(z) === "active"
+      );
+
+      const warning = l2.fractures.some(
+        z => getLevel2Fracture(z) === "warning"
+      );
+
+      fractureStatus.textContent = active
+        ? "⚠ FRACTURE ACTIVE"
+        : warning
+          ? "FRACTURE WARNING"
+          : "FRACTURES STABLE";
+    }
+
+    document.querySelectorAll("[data-l2-switch]").forEach(button => {
+      const id = Number(button.dataset.l2Switch);
+
+      const locked =
+        l2.emp.active &&
+        l2.emp.lockedSwitch === id;
+
+      button.disabled = locked;
+
+      button.textContent = locked
+        ? l2.switches[id].name + " LOCKED"
+        : l2.switches[id].name;
+    });
+
+    document.querySelectorAll("[data-l2-mirror]").forEach(button => {
+      button.classList.toggle(
+        "selected",
+        Number(button.dataset.l2Mirror) === l2.selectedMirror
+      );
+    });
+  }
+
+  function showLevel2Message(message) {
+    const element = document.getElementById("l2-message");
+
+    if (element) {
+      element.textContent = message;
+    }
+  }
+
+  /* =========================================================
+     HUD
+  ========================================================= */
+
+  function updateHUD() {
+    const energyValue = document.getElementById("energy-value");
+    const energyFill = document.getElementById("energy-fill");
+
+    const clock = document.getElementById("game-clock");
+    const progress = document.getElementById("day-progress");
+
+    const alignment = document.getElementById("alignment-status");
+    const angle = document.getElementById("mirror-angle");
+
+    const duration = state.currentLevel === 2
+      ? CONFIG.level2Duration
+      : CONFIG.level1Duration;
+
+    const energy = state.currentLevel === 2
+      ? state.level2?.energy[0] ?? 100
+      : state.level1?.energy ?? 65;
+
+    const hit = state.currentLevel === 2
+      ? state.level2?.beamHits.every(Boolean) ?? false
+      : state.level1?.beamHit ?? false;
+
+    if (energyValue) {
+      energyValue.textContent = Math.round(energy) + "%";
+    }
+
+    if (energyFill) {
+      energyFill.style.width = energy + "%";
+    }
+
+    if (progress) {
+      progress.style.width =
+        clamp(state.daySeconds / duration * 100, 0, 100) + "%";
+    }
+
+    if (clock) {
+      const totalMinutes =
+        clamp(state.daySeconds / duration, 0, 1) * 720;
+
+      clock.textContent =
+        String(Math.floor(totalMinutes / 60)).padStart(2, "0") +
+        ":" +
+        String(Math.floor(totalMinutes % 60)).padStart(2, "0");
+    }
+
+    if (alignment) {
+      alignment.textContent = hit
+        ? "ALIGNED"
+        : "NOT ALIGNED";
+
+      alignment.className = hit
+        ? "stable"
+        : "warning";
+    }
+
+    if (angle) {
+      angle.textContent = Math.round(state.angle) + "°";
+    }
+  }
+
+  function showFeedback(message) {
+    const element = document.getElementById("level-feedback");
+
+    if (element) element.textContent = message;
+  }
+
+  /* =========================================================
+     GAME RESULT
+  ========================================================= */
+
+  function finishGame(result, message) {
+    if (state.gameResult) return;
+
+    state.gameResult = result;
+
+    if (result === "win") {
+      if (state.currentLevel === 1) {
+        state.progress.level1Complete = true;
+      } else {
+        state.progress.level2Complete = true;
+      }
+
+      saveProgress();
+
+      playTone(880, .3);
+    } else {
+      playTone(120, .5);
+    }
+
+    const overlay = document.getElementById("game-result");
+
+    if (!overlay) return;
+
+    overlay.style.display = "flex";
+
+    const heading = document.getElementById("result-heading");
+    const description = document.getElementById("result-description");
+    const next = document.getElementById("result-next");
+
+    if (heading) {
+      heading.textContent =
+        result === "win" ? "MISSION COMPLETE" : "MISSION FAILED";
+    }
+
+    if (description) {
+      description.textContent = message;
+    }
+
+    if (next) {
+      next.style.display =
+        result === "win" && state.currentLevel === 1
+          ? "inline-block"
+          : "none";
+    }
+  }
+
+  /* =========================================================
+     PAUSE AND EXIT
+  ========================================================= */
 
   function togglePause() {
     if (state.screen !== "game" || state.gameResult) return;
 
-    paused = !paused;
+    state.paused = !state.paused;
 
     showFeedback(
-      paused ? "GAME PAUSED" : "GAME RESUMED",
-      "success"
+      state.paused ? "GAME PAUSED" : "GAME RESUMED"
     );
   }
 
   function exitGame() {
     state.screen = "menu";
-    paused = false;
+    state.paused = false;
 
     const ui = document.getElementById("cryo-game-ui");
     const result = document.getElementById("game-result");
@@ -1319,7 +1620,11 @@
 
   function bindInput() {
     window.addEventListener("keydown", event => {
-      if (state.screen !== "game" || state.gameResult) return;
+      if (
+        state.screen !== "game" ||
+        state.gameResult ||
+        state.paused
+      ) return;
 
       if (
         event.target instanceof HTMLInputElement ||
@@ -1329,15 +1634,30 @@
       const key = event.key.toLowerCase();
 
       if (key === "a" || key === "arrowleft") {
-        rotateBy(-3);
+        rotateMirror(-3);
       }
 
       if (key === "d" || key === "arrowright") {
-        rotateBy(3);
+        rotateMirror(3);
       }
 
       if (key === "v") {
-        toggleFrostValve();
+        if (state.currentLevel === 1) {
+          toggleLevel1Valve();
+        } else {
+          useLevel2Switch(0);
+        }
+      }
+
+      if (state.currentLevel === 2) {
+        if (key === "1") selectLevel2Mirror(0);
+        if (key === "2") selectLevel2Mirror(1);
+        if (key === "3") selectLevel2Mirror(2);
+        if (key === "4") selectLevel2Mirror(3);
+
+        if (key === "q") useLevel2Switch(0);
+        if (key === "w") useLevel2Switch(1);
+        if (key === "e") useLevel2Switch(2);
       }
 
       if (key === " " || key === "escape") {
@@ -1348,27 +1668,35 @@
 
     document.addEventListener("click", event => {
       const target = event.target.closest(
-        '[data-level="1"], #play-level-1, #start-level-1'
+        '[data-level="1"], [data-level="2"], ' +
+        '#play-level-1, #start-level-1, ' +
+        '#play-level-2, #start-level-2'
       );
 
-      if (target) {
-        event.preventDefault();
-        startLevel();
-      }
+      if (!target) return;
+
+      event.preventDefault();
+
+      const level =
+        Number(target.dataset.level) ||
+        (target.id.includes("level-2") ? 2 : 1);
+
+      startLevel(level);
     });
   }
 
   /* =========================================================
-     DRAWING HELPERS
+     BACKGROUND DRAWING
   ========================================================= */
 
   function drawBackground() {
-    const w = state.width;
-    const h = state.height;
+    const w = getW();
+    const h = getH();
 
     const gradient = ctx.createLinearGradient(0, 0, 0, h);
+
     gradient.addColorStop(0, "#061827");
-    gradient.addColorStop(0.6, "#0b293b");
+    gradient.addColorStop(.6, "#0b293b");
     gradient.addColorStop(1, "#06121e");
 
     ctx.fillStyle = gradient;
@@ -1390,234 +1718,438 @@
       ctx.lineTo(w, y);
       ctx.stroke();
     }
+  }
 
-    ctx.fillStyle = "rgba(150,220,255,.08)";
+  /* =========================================================
+     SUN DRAWING
+  ========================================================= */
 
-    for (let i = 0; i < 8; i++) {
-      const x = (i / 8) * w;
-      ctx.fillRect(x, h * 0.12, 5, h * 0.5);
+  function drawSun() {
+    const x = getW() * .12;
+    const y = getH() * .17;
+
+    const glow = ctx.createRadialGradient(
+      x, y, 2,
+      x, y, 45
+    );
+
+    glow.addColorStop(0, "#fff0b0");
+    glow.addColorStop(1, "rgba(255,190,60,0)");
+
+    ctx.fillStyle = glow;
+
+    ctx.beginPath();
+    ctx.arc(x, y, 45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffe6a0";
+
+    ctx.beginPath();
+    ctx.arc(x, y, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /* =========================================================
+     MIRROR DRAWING
+  ========================================================= */
+
+  function drawMirrorObject(mirror, selected = false, label = "") {
+    ctx.save();
+
+    ctx.translate(mirror.x, mirror.y);
+    ctx.rotate(mirror.angle * Math.PI / 180);
+
+    ctx.shadowBlur = selected ? 20 : 10;
+    ctx.shadowColor = "#6eeaff";
+
+    const gradient = ctx.createLinearGradient(
+      -24, 0, 24, 0
+    );
+
+    gradient.addColorStop(0, "#4b91ad");
+    gradient.addColorStop(.5, "#efffff");
+    gradient.addColorStop(1, "#43849d");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(-23, -5, 46, 10);
+
+    ctx.strokeStyle = "#d9f5ff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-23, -5, 46, 10);
+
+    ctx.restore();
+
+    if (label) {
+      ctx.fillStyle = "#d9f5ff";
+      ctx.font = "9px monospace";
+      ctx.fillText(label, mirror.x - 10, mirror.y - 16);
     }
+  }
+
+  /* =========================================================
+     TRACK DRAWING
+  ========================================================= */
+
+  function drawTrack(y, minX, maxX) {
+    ctx.strokeStyle = "#5b91a7";
+    ctx.lineWidth = 5;
+
+    ctx.beginPath();
+    ctx.moveTo(minX, y);
+    ctx.lineTo(maxX, y);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(160,225,245,.5)";
+    ctx.lineWidth = 1;
+
+    ctx.beginPath();
+    ctx.moveTo(minX, y - 7);
+    ctx.lineTo(maxX, y - 7);
+    ctx.stroke();
+  }
+
+  /* =========================================================
+     COLLECTOR DRAWING
+  ========================================================= */
+
+  function drawCollector(collector, aligned, label) {
+    ctx.save();
+
+    ctx.translate(collector.x, collector.y);
+
+    ctx.shadowBlur = aligned ? 25 : 8;
+    ctx.shadowColor = aligned ? "#65f2c3" : "#55d2ef";
+
+    ctx.fillStyle = aligned ? "#65f2c3" : "#5b9db4";
+
+    ctx.beginPath();
+    ctx.arc(0, 0, collector.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#d9f5ff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "#092333";
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.fillStyle = "#d9f5ff";
+    ctx.font = "9px monospace";
+    ctx.fillText(label, collector.x - 30, collector.y + 35);
+  }
+
+  /* =========================================================
+     FRACTURE DRAWING
+  ========================================================= */
+
+  function drawFracture(x, y, width, active, warning) {
+    ctx.save();
+
+    ctx.fillStyle = active
+      ? "rgba(255,55,75,.5)"
+      : "rgba(255,190,75,.3)";
+
+    ctx.fillRect(x - width / 2, y, width, 24);
+
+    ctx.strokeStyle = active ? "#ff5368" : "#ffd078";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.moveTo(x - width / 2, y + 2);
+    ctx.lineTo(x - 5, y + 20);
+    ctx.lineTo(x + 3, y + 3);
+    ctx.lineTo(x + width / 2, y + 20);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /* =========================================================
+     LEVEL 1 DRAWING
+  ========================================================= */
+
+  function drawLevel1World() {
+    const l1 = state.level1;
+
+    drawBackground();
+    drawSun();
+
+    drawTrack(
+      l1.mirror.y + 24,
+      getW() * .12,
+      getW() * .88
+    );
+
+    if (l1.beamEnd) {
+      ctx.save();
+
+      ctx.beginPath();
+      ctx.moveTo(l1.mirror.x, l1.mirror.y);
+      ctx.lineTo(l1.beamEnd.x, l1.beamEnd.y);
+
+      ctx.strokeStyle = l1.beamHit
+        ? "#65f2c3"
+        : "#ffd778";
+
+      ctx.lineWidth = 3;
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    l1.fractures.forEach(zone => {
+      const status = getLevel1Fracture(zone);
+
+      if (status !== "safe") {
+        drawFracture(
+          zone.x,
+          l1.mirror.y + 5,
+          45,
+          status === "active",
+          status === "warning"
+        );
+      }
+    });
+
+    drawMirrorObject(l1.mirror, true, "M1");
+
+    drawCollector(
+      l1.collector,
+      l1.beamHit,
+      "COLLECTOR"
+    );
+  }
+
+  /* =========================================================
+     LEVEL 2 DRAWING
+  ========================================================= */
+
+  function drawLevel2World() {
+    const l2 = state.level2;
+    const w = getW();
+    const h = getH();
+
+    drawBackground();
+    drawSun();
+
+    // Two independent lanes
+    [0, 1].forEach(lane => {
+      const y = h * (lane === 0 ? .39 : .75);
+
+      ctx.fillStyle = "rgba(65,170,210,.07)";
+      ctx.fillRect(0, y - 32, w, 65);
+
+      ctx.fillStyle = "#8bd8ee";
+      ctx.font = "10px monospace";
+
+      ctx.fillText(
+        lane === 0 ? "UPPER VAULT LANE" : "LOWER VAULT LANE",
+        12,
+        y - 39
+      );
+
+      drawTrack(y + 24, w * .12, w * .93);
+    });
+
+    // Split sunlight beams
+    l2.beamPaths.forEach((path, lane) => {
+      if (!path.length) return;
+
+      ctx.save();
+
+      ctx.beginPath();
+      ctx.moveTo(path[0].x, path[0].y);
+
+      path.forEach(point => {
+        ctx.lineTo(point.x, point.y);
+      });
+
+      ctx.strokeStyle = l2.beamHits[lane]
+        ? "#65f2c3"
+        : "#ffd778";
+
+      ctx.lineWidth = l2.beamHits[lane] ? 4 : 2;
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = ctx.strokeStyle;
+
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Four mirrors
+    l2.mirrors.forEach((mirror, index) => {
+      drawMirrorObject(
+        mirror,
+        l2.selectedMirror === index,
+        "M" + (index + 1)
+      );
+    });
+
+    // Two moving collectors
+    l2.collectors.forEach((collector, index) => {
+      drawCollector(
+        collector,
+        l2.beamHits[index],
+        "COLLECTOR " + (index + 1)
+      );
+    });
+
+    // Multiple fracture zones
+    l2.fractures.forEach(zone => {
+      const status = getLevel2Fracture(zone);
+
+      if (status === "safe") return;
+
+      const y = h * (zone.lane === 0 ? .39 : .75);
+
+      drawFracture(
+        zone.x,
+        y + 5,
+        38,
+        status === "active",
+        status === "warning"
+      );
+    });
+
+    // EMP electrical effects
+    if (l2.emp.warning || l2.emp.active) {
+      ctx.save();
+
+      ctx.fillStyle = "rgba(30,100,255,.08)";
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 8; i++) {
+        const x = random(0, w);
+        const y = random(0, h);
+
+        ctx.strokeStyle = "rgba(70,160,255,.9)";
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 12, y + 15);
+        ctx.lineTo(x - 5, y + 28);
+        ctx.lineTo(x + 15, y + 42);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+
+      ctx.fillStyle = "rgba(4,25,55,.95)";
+      ctx.fillRect(w * .25, 10, w * .5, 30);
+
+      ctx.fillStyle = "#73caff";
+      ctx.font = "bold 12px monospace";
+      ctx.textAlign = "center";
+
+      ctx.fillText(
+        l2.emp.active
+          ? "EMP ACTIVE — " + Math.ceil(l2.emp.lockRemaining) + "s"
+          : "EMP INCOMING — " + Math.ceil(l2.emp.warningRemaining) + "s",
+        w / 2,
+        30
+      );
+
+      ctx.textAlign = "left";
+    }
+  }
+
+  /* =========================================================
+     PARTICLES
+  ========================================================= */
+
+  function updateParticles(delta) {
+    state.particles.forEach(p => {
+      p.y -= p.speed * delta;
+      p.x += Math.sin(state.elapsed + p.y * .01) * delta * 5;
+
+      if (p.y < -5) {
+        p.y = getH() + 5;
+        p.x = random(0, getW());
+      }
+    });
   }
 
   function drawParticles() {
     state.particles.forEach(p => {
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+
       ctx.fillStyle = `rgba(180,235,255,${p.alpha})`;
       ctx.fill();
     });
-
-    state.physics.particles.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(
-        p.x,
-        p.y,
-        p.size,
-        0,
-        Math.PI * 2
-      );
-
-      ctx.fillStyle = `rgba(150,235,255,${p.life})`;
-      ctx.fill();
-    });
-  }
-
-  function drawSun() {
-    const sun = state.sun;
-
-    const glow = ctx.createRadialGradient(
-      sun.x, sun.y, 2,
-      sun.x, sun.y, 45
-    );
-
-    glow.addColorStop(0, "rgba(255,235,150,.9)");
-    glow.addColorStop(1, "rgba(255,190,60,0)");
-
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(sun.x, sun.y, 45, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#ffe6a0";
-    ctx.beginPath();
-    ctx.arc(sun.x, sun.y, 12, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawTrack() {
-    const y = state.mirror.y + 24;
-
-    ctx.strokeStyle = "#5b91a7";
-    ctx.lineWidth = 5;
-
-    ctx.beginPath();
-    ctx.moveTo(state.physics.trackMin, y);
-    ctx.lineTo(state.physics.trackMax, y);
-    ctx.stroke();
-
-    ctx.strokeStyle = "rgba(160,225,245,.4)";
-    ctx.lineWidth = 1;
-
-    ctx.beginPath();
-    ctx.moveTo(state.physics.trackMin, y - 7);
-    ctx.lineTo(state.physics.trackMax, y - 7);
-    ctx.stroke();
-  }
-
-  function drawMirror() {
-    const mirror = state.mirror;
-
-    ctx.save();
-    ctx.translate(mirror.x, mirror.y);
-    ctx.rotate(state.angle * Math.PI / 180);
-
-    ctx.shadowBlur = 16;
-    ctx.shadowColor = "#6eeaff";
-
-    const gradient = ctx.createLinearGradient(
-      -24, -5, 24, 5
-    );
-
-    gradient.addColorStop(0, "#4b91ad");
-    gradient.addColorStop(0.5, "#e4fbff");
-    gradient.addColorStop(1, "#43849d");
-
-    ctx.fillStyle = gradient;
-    ctx.fillRect(-24, -5, 48, 10);
-
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = "#b8f5ff";
-    ctx.strokeRect(-24, -5, 48, 10);
-
-    ctx.restore();
-
-    ctx.fillStyle = "#78a9bd";
-    ctx.beginPath();
-    ctx.arc(mirror.x, mirror.y, 5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawCollector() {
-    const collector = state.collector;
-
-    ctx.save();
-    ctx.translate(collector.x, collector.y);
-
-    ctx.shadowBlur = state.beamHit ? 24 : 8;
-    ctx.shadowColor = state.beamHit ? "#65f2c3" : "#55d2ef";
-
-    ctx.fillStyle = state.beamHit ? "#65f2c3" : "#5b9db4";
-
-    ctx.beginPath();
-    ctx.arc(0, 0, collector.radius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = "#d9f5ff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#092333";
-    ctx.beginPath();
-    ctx.arc(0, 0, 11, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function drawBeam() {
-    if (!state.mirror.x) return;
-
-    ctx.save();
-
-    ctx.beginPath();
-    ctx.moveTo(state.mirror.x, state.mirror.y);
-    ctx.lineTo(state.beamEnd.x, state.beamEnd.y);
-
-    ctx.strokeStyle = state.beamHit
-      ? "rgba(101,242,195,.85)"
-      : "rgba(255,215,120,.55)";
-
-    ctx.lineWidth = state.beamHit ? 3 : 2;
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = state.beamHit ? "#65f2c3" : "#ffd778";
-
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function drawFractures() {
-    if (!state.physics.fracturesEnabled) return;
-
-    state.physics.fractureZones.forEach(zone => {
-      const warning = isFractureWarning(zone);
-      const active = isFractureActive(zone);
-
-      if (!warning && !active) return;
-
-      const y = state.mirror.y + 4;
-
-      ctx.save();
-
-      ctx.fillStyle = active
-        ? "rgba(255,70,75,.45)"
-        : "rgba(255,190,75,.3)";
-
-      ctx.fillRect(zone.x, y, zone.width, 22);
-
-      ctx.strokeStyle = active ? "#ff626b" : "#ffc66e";
-      ctx.lineWidth = 2;
-
-      ctx.beginPath();
-      ctx.moveTo(zone.x + 4, y + 3);
-      ctx.lineTo(zone.x + zone.width * 0.35, y + 18);
-      ctx.lineTo(zone.x + zone.width * 0.55, y + 5);
-      ctx.lineTo(zone.x + zone.width - 4, y + 19);
-      ctx.stroke();
-
-      ctx.restore();
-    });
-  }
-
-  function drawWorld() {
-    drawBackground();
-    drawSun();
-    drawBeam();
-    drawTrack();
-    drawFractures();
-    drawMirror();
-    drawCollector();
-    drawParticles();
   }
 
   /* =========================================================
-     MAIN RENDER
+     MAIN GAME LOOP
   ========================================================= */
 
-  function renderMainScreen() {
-    ctx.clearRect(0, 0, state.width, state.height);
+  function gameLoop(timestamp) {
+    if (!state.running) return;
+
+    const delta = state.lastTime
+      ? Math.min((timestamp - state.lastTime) / 1000, .05)
+      : 0;
+
+    state.lastTime = timestamp;
+    state.elapsed += delta;
+
+    updateParticles(delta);
+
+    if (
+      state.screen === "game" &&
+      !state.gameResult &&
+      !state.paused
+    ) {
+      if (state.currentLevel === 1) {
+        updateLevel1(delta);
+      } else {
+        updateLevel2(delta);
+      }
+    }
+
+    ctx.clearRect(0, 0, getW(), getH());
 
     if (state.screen === "game") {
-      drawWorld();
+      if (state.currentLevel === 1 && state.level1) {
+        drawLevel1World();
+      }
 
-      if (paused) {
-        ctx.fillStyle = "rgba(2,12,23,.7)";
-        ctx.fillRect(0, 0, state.width, state.height);
+      if (state.currentLevel === 2 && state.level2) {
+        drawLevel2World();
+      }
+
+      drawParticles();
+
+      if (state.paused) {
+        ctx.fillStyle = "rgba(2,12,23,.75)";
+        ctx.fillRect(0, 0, getW(), getH());
 
         ctx.fillStyle = "#d9f5ff";
-        ctx.font = "bold 24px monospace";
+        ctx.font = "bold 26px monospace";
         ctx.textAlign = "center";
 
         ctx.fillText(
           "PAUSED",
-          state.width / 2,
-          state.height / 2
+          getW() / 2,
+          getH() / 2
         );
+
+        ctx.textAlign = "left";
       }
     } else {
       drawBackground();
       drawParticles();
     }
+
+    requestAnimationFrame(gameLoop);
   }
 
   /* =========================================================
@@ -1625,16 +2157,15 @@
   ========================================================= */
 
   function playTone(frequency, duration) {
-    if (!state.settings.sound) return;
-
     try {
-      const AudioContextClass =
+      const AudioClass =
         window.AudioContext ||
         window.webkitAudioContext;
 
-      if (!AudioContextClass) return;
+      if (!AudioClass) return;
 
-      const audio = new AudioContextClass();
+      const audio = new AudioClass();
+
       const oscillator = audio.createOscillator();
       const gain = audio.createGain();
 
@@ -1642,12 +2173,12 @@
       oscillator.type = "sine";
 
       gain.gain.setValueAtTime(
-        0.08,
+        .06,
         audio.currentTime
       );
 
       gain.gain.exponentialRampToValueAtTime(
-        0.001,
+        .001,
         audio.currentTime + duration
       );
 
@@ -1658,9 +2189,7 @@
       oscillator.stop(audio.currentTime + duration);
 
       oscillator.onended = () => audio.close();
-    } catch (error) {
-      // Audio is optional.
-    }
+    } catch {}
   }
 
   /* =========================================================
