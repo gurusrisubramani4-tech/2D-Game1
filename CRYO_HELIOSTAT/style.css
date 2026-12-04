@@ -1,61 +1,76 @@
 
-/* =====================================================
+/* =========================================================
    CRYO HELIOSTAT
+   UPDATED CSS - VERSION 4.0
    LEVEL SELECTION + SETTINGS + GAME HUD
-   UPDATED CSS
-===================================================== */
+   PUZZLE STAGE + RESPONSIVE DESIGN
+========================================================= */
 
 /* LEVEL TILES */
 
+.level-tile {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(12, 39, 54, .65);
+  padding: 18px;
+  transition: .25s ease;
+}
+
 .level-tile strong {
+  display: block;
   color: #d9f5ff;
   font: 700 19px var(--display);
   letter-spacing: .04em;
 }
 
 .level-tile small {
+  display: block;
+  margin-top: 7px;
   color: #7597a9;
   font: 8px var(--mono);
-  line-height: 1.6;
+  line-height: 1.8;
 }
 
 .level-tile b {
   display: block;
-  margin-top: 6px;
+  margin-top: 10px;
   color: var(--cyan);
   font: 8px var(--mono);
-  letter-spacing: .08em;
+  letter-spacing: .1em;
 }
 
 .level-tile.available {
   cursor: pointer;
-  transition: transform .25s ease,
-              border-color .25s ease,
-              background .25s ease,
-              box-shadow .25s ease;
+  border-color: rgba(85, 240, 237, .2);
+  transition:
+    transform .25s ease,
+    border-color .25s ease,
+    background .25s ease,
+    box-shadow .25s ease;
 }
 
 .level-tile.available:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
   border-color: var(--cyan);
-  background: rgba(35,104,126,.28);
-  box-shadow: 0 10px 30px rgba(0,0,0,.2);
+  background: rgba(35, 104, 126, .28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
 }
 
 .level-tile.locked {
   cursor: not-allowed;
-  filter: saturate(.45);
-  opacity: .65;
+  filter: saturate(.4);
+  opacity: .55;
 }
 
 /* SETTINGS */
 
 .setting-toggle {
   min-width: 112px;
-  border: 1px solid rgba(85,240,237,.35);
-  padding: 8px 12px;
+  border: 1px solid rgba(85, 240, 237, .35);
+  padding: 9px 14px;
   color: #9bb6c5;
-  background: rgba(15,45,60,.35);
+  background: rgba(15, 45, 60, .35);
   cursor: pointer;
   font: 9px var(--mono);
   letter-spacing: .1em;
@@ -64,36 +79,41 @@
 
 .setting-toggle:hover {
   border-color: var(--cyan);
-  color: white;
+  color: #fff;
+  background: rgba(85, 240, 237, .08);
 }
 
 .setting-toggle.is-on {
   color: var(--cyan);
   border-color: var(--cyan);
-  box-shadow: inset 0 0 14px rgba(85,240,237,.06);
+  background: rgba(85, 240, 237, .07);
+  box-shadow: inset 0 0 14px rgba(85, 240, 237, .06);
 }
 
 .settings-note {
   margin-top: 18px;
+  color: #7597a9;
   font-size: 9px;
+  line-height: 1.7;
 }
 
 /* GAME HUD */
 
 .game-hud {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 16px;
 }
 
 .game-hud-cell {
-  padding: 10px;
+  min-width: 0;
+  padding: 11px;
   border: 1px solid var(--line);
-  background: rgba(19,54,72,.35);
+  background: rgba(19, 54, 72, .35);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .game-hud-cell span {
@@ -105,6 +125,7 @@
 .game-hud-cell strong {
   color: #d9f5ff;
   font: 11px var(--mono);
+  overflow-wrap: anywhere;
 }
 
 .game-hud-cell .warning {
@@ -113,7 +134,7 @@
 
 .game-hud-cell .stable {
   color: #65f2c3;
-  text-shadow: 0 0 12px rgba(101,242,195,.35);
+  text-shadow: 0 0 12px rgba(101, 242, 195, .35);
 }
 
 /* PUZZLE STAGE */
@@ -122,18 +143,18 @@
   height: 190px;
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(123,205,232,.28);
-
+  isolation: isolate;
+  border: 1px solid rgba(123, 205, 232, .28);
   background:
     radial-gradient(
       ellipse at 50% 70%,
-      rgba(36,113,143,.24),
+      rgba(36, 113, 143, .24),
       transparent 60%
     ),
     linear-gradient(
       180deg,
-      rgba(14,48,67,.78),
-      rgba(5,20,33,.92)
+      rgba(14, 48, 67, .78),
+      rgba(5, 20, 33, .92)
     );
 }
 
@@ -141,21 +162,20 @@
   position: absolute;
   inset: 48% 0 0;
   opacity: .35;
-
   background-image:
     linear-gradient(
-      rgba(111,199,228,.17) 1px,
+      rgba(111, 199, 228, .17) 1px,
       transparent 1px
     ),
     linear-gradient(
       90deg,
-      rgba(111,199,228,.17) 1px,
+      rgba(111, 199, 228, .17) 1px,
       transparent 1px
     );
-
   background-size: 28px 28px;
   transform: perspective(180px) rotateX(28deg) scale(1.3);
   transform-origin: bottom;
+  pointer-events: none;
 }
 
 /* SUN SOURCE */
@@ -167,14 +187,12 @@
   top: 35%;
   width: 28px;
   height: 28px;
-
   border: 1px solid #a9ffff;
   border-radius: 50%;
-
-  box-shadow: 0 0 24px 8px rgba(85,240,237,.2);
-
+  box-shadow: 0 0 24px 8px rgba(85, 240, 237, .2);
   display: grid;
   place-items: center;
+  animation: sun-pulse 2.5s ease-in-out infinite alternate;
 }
 
 .puzzle-sun i {
@@ -194,15 +212,15 @@
   top: 49%;
   width: 0;
   height: 2px;
-
   background: var(--cyan);
   box-shadow: 0 0 12px var(--cyan);
-
   transition: width .5s ease;
+  pointer-events: none;
 }
 
 .beam-active .puzzle-beam {
   width: 73%;
+  animation: beam-glow 1.5s ease-in-out infinite alternate;
 }
 
 /* MIRROR */
@@ -214,21 +232,16 @@
   top: 45%;
   width: 68px;
   height: 9px;
-
   border: 1px solid #d5ffff;
-
-  background:
-    linear-gradient(
-      90deg,
-      #2b8ca7,
-      #eaffff,
-      #2a819f
-    );
-
-  box-shadow: 0 0 18px rgba(85,240,237,.55);
-
+  background: linear-gradient(
+    90deg,
+    #2b8ca7,
+    #eaffff,
+    #2a819f
+  );
+  box-shadow: 0 0 18px rgba(85, 240, 237, .55);
   transform-origin: center;
-  transition: transform .35s cubic-bezier(.2,.8,.2,1);
+  transition: transform .35s cubic-bezier(.2, .8, .2, 1);
 }
 
 .puzzle-mirror i {
@@ -237,7 +250,7 @@
   top: 7px;
   width: 1px;
   height: 39px;
-  background: rgba(129,223,245,.6);
+  background: rgba(129, 223, 245, .6);
 }
 
 /* COLLECTOR */
@@ -249,14 +262,12 @@
   top: 31%;
   width: 45px;
   height: 45px;
-
-  border: 1px solid rgba(111,244,239,.7);
+  border: 1px solid rgba(111, 244, 239, .7);
   border-radius: 50%;
-
   display: grid;
   place-items: center;
-
-  box-shadow: inset 0 0 15px rgba(85,240,237,.12);
+  box-shadow: inset 0 0 15px rgba(85, 240, 237, .12);
+  transition: box-shadow .3s ease;
 }
 
 .puzzle-collector i {
@@ -269,8 +280,8 @@
 
 .beam-active .puzzle-collector {
   box-shadow:
-    0 0 28px rgba(85,240,237,.45),
-    inset 0 0 20px rgba(85,240,237,.2);
+    0 0 28px rgba(85, 240, 237, .45),
+    inset 0 0 20px rgba(85, 240, 237, .2);
 }
 
 .beam-active .puzzle-collector i {
@@ -286,6 +297,7 @@
   color: #66899b;
   font: 7px var(--mono);
   letter-spacing: .1em;
+  pointer-events: none;
 }
 
 .source-label {
@@ -308,6 +320,8 @@
 .alignment-panel {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   padding: 14px 2px 8px;
 }
 
@@ -329,7 +343,9 @@
 /* GAME INSTRUCTIONS */
 
 .game-instruction {
+  color: #91adbd;
   font-size: 10px;
+  line-height: 1.7;
   margin: 5px 0 12px;
 }
 
@@ -338,10 +354,11 @@
 .game-controls {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .game-controls .menu-button {
-  flex: 1;
+  flex: 1 1 100px;
   min-height: 40px;
   font-size: 9px;
 }
@@ -350,19 +367,18 @@
 
 .level-feedback {
   margin-top: 13px;
-  padding: 9px 11px;
-
+  padding: 10px 12px;
   border-left: 2px solid #e6bd73;
-  background: rgba(230,189,115,.06);
-
+  background: rgba(230, 189, 115, .06);
   color: #d6b77d;
   font: 8px var(--mono);
   letter-spacing: .08em;
+  line-height: 1.7;
 }
 
 .level-feedback.success {
   border-color: #65f2c3;
-  background: rgba(101,242,195,.07);
+  background: rgba(101, 242, 195, .07);
   color: #65f2c3;
 }
 
@@ -374,13 +390,32 @@
 
 /* ANIMATIONS */
 
+@keyframes sun-pulse {
+  from {
+    box-shadow: 0 0 15px 4px rgba(85, 240, 237, .15);
+  }
+  to {
+    box-shadow: 0 0 28px 9px rgba(85, 240, 237, .32);
+  }
+}
+
+@keyframes beam-glow {
+  from {
+    opacity: .65;
+    filter: brightness(.8);
+  }
+  to {
+    opacity: 1;
+    filter: brightness(1.5);
+  }
+}
+
 @keyframes title-frost {
   from {
-    filter: drop-shadow(0 0 3px rgba(85,210,239,.08));
+    filter: drop-shadow(0 0 3px rgba(85, 210, 239, .08));
   }
-
   to {
-    filter: drop-shadow(0 0 16px rgba(85,210,239,.24));
+    filter: drop-shadow(0 0 16px rgba(85, 210, 239, .24));
   }
 }
 
@@ -393,7 +428,6 @@
 /* RESPONSIVE DESIGN */
 
 @media (max-width: 680px) {
-
   .level-grid-two {
     grid-template-columns: 1fr;
   }
@@ -401,6 +435,10 @@
   .subscreen-card {
     max-height: calc(100vh - 130px);
     overflow-y: auto;
+  }
+
+  .game-hud {
+    gap: 5px;
   }
 
   .game-hud-cell {
@@ -419,8 +457,16 @@
     height: 155px;
   }
 
+  .puzzle-mirror {
+    width: 54px;
+  }
+
   .game-controls {
     flex-direction: column;
+  }
+
+  .game-controls .menu-button {
+    width: 100%;
   }
 
   .alignment-panel strong {
@@ -428,10 +474,23 @@
   }
 }
 
+@media (max-width: 380px) {
+  .game-hud {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .puzzle-mirror {
+    left: 43%;
+  }
+
+  .stage-label {
+    font-size: 6px;
+  }
+}
+
 /* REDUCED MOTION ACCESSIBILITY */
 
 @media (prefers-reduced-motion: reduce) {
-
   *,
   *::before,
   *::after {
@@ -440,5 +499,4 @@
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
   }
-
 }

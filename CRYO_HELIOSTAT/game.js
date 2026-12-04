@@ -1,29 +1,30 @@
 
 /* =========================================================
    CRYO HELIOSTAT
-   VERSION 3.0.0
+   VERSION 4.0.0
    COMPLETE UPDATED GAME ENGINE
-   Vanilla JavaScript + HTML5 Canvas
+   HTML5 Canvas + Vanilla JavaScript
 ========================================================= */
 
 (() => {
   "use strict";
 
   /* =====================================================
-     CONFIGURATION
+     1. CONFIGURATION
   ===================================================== */
 
   const $ = (selector, root = document) =>
     root.querySelector(selector);
 
   const CONFIG = {
-    version: "3.0.0",
-    loadingDuration: 1200,
-    particles: 75,
+    version: "4.0.0",
+    loadingDuration: 1400,
+    particles: 85,
     step: 5,
     maxHealth: 3,
     empDuration: 4,
-    storageKey: "cryo-heliostat-progress-v3"
+    empInterval: 24,
+    storageKey: "cryo-heliostat-progress-v4"
   };
 
   const DOM = {
@@ -38,7 +39,8 @@
     subscreenContent: $("#subscreen-content")
   };
 
-  if (!DOM.canvas || !DOM.title || !DOM.subscreen) {
+  if (!DOM.canvas || !DOM.title || !DOM.subscreen ||
+      !DOM.subscreenTitle || !DOM.subscreenContent) {
     console.error("CRYO HELIOSTAT: Required HTML elements missing.");
     return;
   }
@@ -51,7 +53,7 @@
   }
 
   /* =====================================================
-     LEVEL DATA
+     2. LEVEL CONFIGURATION
   ===================================================== */
 
   const LEVELS = {
@@ -73,13 +75,12 @@
   };
 
   /* =====================================================
-     GAME STATE
+     3. GAME STATE
   ===================================================== */
 
   const state = {
     screen: "loading",
     running: true,
-
     last: 0,
 
     width: 1,
@@ -105,6 +106,7 @@
 
     emp: 0,
     empLocked: null,
+    nextEmp: CONFIG.empInterval,
 
     health: CONFIG.maxHealth,
     elapsed: 0,
@@ -120,7 +122,6 @@
     lost: false,
 
     audio: null,
-
     pointer: null,
 
     gameCanvas: null,
@@ -128,7 +129,7 @@
   };
 
   /* =====================================================
-     SAVE SYSTEM
+     4. SAVE SYSTEM
   ===================================================== */
 
   function loadProgress() {
@@ -157,12 +158,12 @@
         JSON.stringify(state.progress)
       );
     } catch (error) {
-      console.warn("Progress could not be saved.");
+      console.warn("CRYO HELIOSTAT: Progress could not be saved.");
     }
   }
 
   /* =====================================================
-     INITIALIZATION
+     5. INITIALIZATION
   ===================================================== */
 
   function initialize() {
@@ -174,7 +175,13 @@
     window.addEventListener("resize", resize);
 
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && isGameScreen() && !state.paused) {
+      if (
+        document.hidden &&
+        isGameScreen() &&
+        !state.paused &&
+        !state.won &&
+        !state.lost
+      ) {
         pauseGame();
       }
     });
@@ -183,7 +190,7 @@
   }
 
   /* =====================================================
-     CANVAS RESIZE
+     6. CANVAS RESIZE
   ===================================================== */
 
   function resize() {
@@ -204,12 +211,14 @@
       state.dpr, 0, 0, state.dpr, 0, 0
     );
 
+    makeParticles();
+
     if (state.gameCanvas && state.gameCanvas.isConnected) {
       resizeGameCanvas();
+      state.target = getRequiredAngle();
       state.beam = calculateBeam();
+      updateHud();
     }
-
-    makeParticles();
   }
 
   function resizeGameCanvas() {
@@ -244,7 +253,7 @@
   }
 
   /* =====================================================
-     PARTICLES
+     7. BACKGROUND PARTICLES
   ===================================================== */
 
   function makeParticles() {
@@ -254,14 +263,27 @@
         x: Math.random() * state.width,
         y: Math.random() * state.height,
         r: Math.random() * 1.5 + 0.3,
-        v: Math.random() * 10 + 3,
+        v: Math.random() * 12 + 3,
         a: Math.random() * 0.35 + 0.08
       })
     );
   }
 
+  function updateParticles(dt) {
+    if (state.settings.reducedMotion) return;
+
+    state.particles.forEach(p => {
+      p.y -= p.v * dt;
+
+      if (p.y < -3) {
+        p.y = state.height + 3;
+        p.x = Math.random() * state.width;
+      }
+    });
+  }
+
   /* =====================================================
-     MAIN GAME LOOP
+     8. MAIN GAME LOOP
   ===================================================== */
 
   function loop(timestamp) {
@@ -273,10 +295,7 @@
 
     state.last = timestamp;
 
-    if (!state.settings.reducedMotion) {
-      updateParticles(dt);
-    }
-
+    updateParticles(dt);
     drawBackdrop();
 
     if (
@@ -295,19 +314,8 @@
     requestAnimationFrame(loop);
   }
 
-  function updateParticles(dt) {
-    state.particles.forEach(p => {
-      p.y -= p.v * dt;
-
-      if (p.y < -3) {
-        p.y = state.height + 3;
-        p.x = Math.random() * state.width;
-      }
-    });
-  }
-
   /* =====================================================
-     BACKGROUND
+     9. BACKGROUND RENDERING
   ===================================================== */
 
   function drawBackdrop() {
@@ -356,7 +364,7 @@
   }
 
   /* =====================================================
-     LOADING SCREEN
+     10. LOADING SCREEN
   ===================================================== */
 
   function loading() {
@@ -397,10 +405,7 @@
         requestAnimationFrame(tick);
       } else {
         setTimeout(() => {
-          if (DOM.loading) {
-            DOM.loading.classList.add("is-done");
-          }
-
+          DOM.loading?.classList.add("is-done");
           showScreen("title");
         }, 180);
       }
@@ -410,11 +415,12 @@
   }
 
   /* =====================================================
-     SCREEN MANAGEMENT
+     11. SCREEN MANAGEMENT
   ===================================================== */
 
   function showScreen(name) {
     state.screen = name;
+    state.pointer = null;
 
     DOM.title.classList.toggle(
       "is-hidden",
@@ -432,6 +438,8 @@
   function setSubscreen(title, html, back = "RETURN TO MAIN MENU") {
     state.gameCanvas = null;
     state.gameCtx = null;
+    state.beam = null;
+    state.pointer = null;
 
     DOM.subscreenTitle.textContent = title;
     DOM.subscreenContent.innerHTML = html;
@@ -453,7 +461,7 @@
   }
 
   /* =====================================================
-     INSTRUCTIONS
+     12. INSTRUCTIONS
   ===================================================== */
 
   function instructions() {
@@ -463,7 +471,7 @@
       `
       <p class="subscreen-copy">
         Route concentrated sunlight from the solar input,
-        off the mirror, and into the moving collector.
+        off the heliomirror, and into the mobile collector.
       </p>
 
       <ol class="manual-list">
@@ -484,7 +492,7 @@
   }
 
   /* =====================================================
-     LEVEL SELECTION
+     13. LEVEL SELECTION
   ===================================================== */
 
   function levels() {
@@ -504,6 +512,7 @@
         <button
           class="level-tile available"
           data-level="1"
+          type="button"
         >
           <span>
             SECTOR 01 ·
@@ -520,6 +529,7 @@
         <button
           class="level-tile ${unlocked ? "available" : "locked"}"
           data-level="2"
+          type="button"
           ${unlocked ? "" : "disabled"}
         >
           <span>
@@ -552,7 +562,7 @@
   }
 
   /* =====================================================
-     SETTINGS
+     14. SETTINGS
   ===================================================== */
 
   function settings() {
@@ -567,6 +577,7 @@
           class="setting-toggle ${state.settings.sound ? "is-on" : ""}"
           data-setting="sound"
           aria-pressed="${state.settings.sound}"
+          type="button"
         >
           ${state.settings.sound ? "ON" : "OFF"}
         </button>
@@ -579,6 +590,7 @@
           class="setting-toggle ${!state.settings.reducedMotion ? "is-on" : ""}"
           data-setting="motion"
           aria-pressed="${!state.settings.reducedMotion}"
+          type="button"
         >
           ${state.settings.reducedMotion ? "OFF" : "ON"}
         </button>
@@ -590,6 +602,7 @@
         <button
           class="setting-toggle"
           data-setting="fullscreen"
+          type="button"
         >
           ${document.fullscreenElement ? "EXIT FULLSCREEN" : "FULLSCREEN"}
         </button>
@@ -604,16 +617,13 @@
   }
 
   /* =====================================================
-     START LEVEL
+     15. START LEVEL
   ===================================================== */
 
   function startLevel(level) {
     if (!LEVELS[level]) return;
 
-    if (
-      level === 2 &&
-      !state.progress.level1Complete
-    ) {
+    if (level === 2 && !state.progress.level1Complete) {
       levels();
       return;
     }
@@ -625,10 +635,11 @@
 
     state.emp = 0;
     state.empLocked = null;
+    state.nextEmp = CONFIG.empInterval;
 
     state.health = CONFIG.maxHealth;
-
     state.elapsed = 0;
+
     state.hazardTimer = 0;
     state.fractureCooldown = 0;
     state.hazardOn = false;
@@ -637,25 +648,32 @@
     state.won = false;
     state.lost = false;
 
+    state.pointer = null;
+
     renderGame();
 
-    // Calculate a playable initial mirror angle.
-    const required = getRequiredAngle();
+    // Calculate correct mirror alignment.
+    state.target = getRequiredAngle();
 
-    state.target = required;
-    state.angle = normalizeAngle(required + 30);
+    // Start slightly misaligned so the player must solve the puzzle.
+    state.angle = normalizeAngle(
+      state.target + 30
+    );
 
-    state.angle = Math.round(state.angle / 5) * 5;
-    state.angle = normalizeAngle(state.angle);
+    state.angle = normalizeAngle(
+      Math.round(state.angle / CONFIG.step) * CONFIG.step
+    );
 
     state.beam = calculateBeam();
 
     updateHud();
+    setFeedback("ALIGN THE MIRROR TO ACTIVATE THE COLLECTOR");
+
     tone(440, 0.08);
   }
 
   /* =====================================================
-     GAME SCREEN
+     16. GAME SCREEN
   ===================================================== */
 
   function renderGame() {
@@ -765,15 +783,16 @@
 
       <div class="game-controls">
 
-        <button class="menu-button primary" data-game="rotate-left">
+        <button type="button" class="menu-button primary" data-game="rotate-left">
           ↶ ROTATE −5°
         </button>
 
-        <button class="menu-button primary" data-game="rotate-right">
+        <button type="button" class="menu-button primary" data-game="rotate-right">
           ↻ ROTATE +5°
         </button>
 
         <button
+          type="button"
           class="menu-button"
           data-game="valve"
           ${state.level === 1 ? "disabled" : ""}
@@ -781,11 +800,11 @@
           ⇄ FROST VALVE
         </button>
 
-        <button class="menu-button" data-game="pause">
+        <button type="button" class="menu-button" data-game="pause">
           Ⅱ PAUSE
         </button>
 
-        <button class="menu-button" data-game="reset">
+        <button type="button" class="menu-button" data-game="reset">
           ↺ RESTART
         </button>
 
@@ -810,22 +829,23 @@
     state.gameCtx = state.gameCanvas.getContext("2d");
 
     resizeGameCanvas();
+
     state.beam = calculateBeam();
 
     updateHud();
   }
 
   /* =====================================================
-     PHYSICS GEOMETRY
+     17. PHYSICS GEOMETRY
   ===================================================== */
 
   function geometry() {
     const w = state.gameCanvas
-      ? state.gameCanvas.clientWidth
+      ? Math.max(1, state.gameCanvas.clientWidth)
       : 600;
 
     const h = state.gameCanvas
-      ? state.gameCanvas.clientHeight
+      ? Math.max(1, state.gameCanvas.clientHeight)
       : 190;
 
     const mirrorX = state.level === 2
@@ -861,7 +881,7 @@
   }
 
   /* =====================================================
-     ANGLE HELPERS
+     18. ANGLE HELPERS
   ===================================================== */
 
   function normalizeAngle(angle) {
@@ -873,7 +893,7 @@
   }
 
   /* =====================================================
-     REFLECTION PHYSICS
+     19. LIGHT REFLECTION PHYSICS
   ===================================================== */
 
   function getRequiredAngle() {
@@ -889,9 +909,12 @@
       g.collector.x - g.mirror.x
     );
 
+    // Mirror surface bisects incoming and outgoing directions.
     const surface = (incoming + desired) / 2;
 
-    return normalizeAngle(surface * 180 / Math.PI);
+    return normalizeAngle(
+      surface * 180 / Math.PI
+    );
   }
 
   function calculateBeam() {
@@ -904,6 +927,7 @@
 
     const surface = state.angle * Math.PI / 180;
 
+    // Law of reflection.
     const outgoing = 2 * surface - incoming;
 
     const dx = Math.cos(outgoing);
@@ -944,7 +968,7 @@
   }
 
   /* =====================================================
-     RAY BOUNDARY
+     20. RAY BOUNDARY
   ===================================================== */
 
   function rayEnd(x, y, angle, w, h) {
@@ -954,10 +978,10 @@
     const intersections = [];
 
     if (dx > 0) intersections.push((w - x) / dx);
-    if (dx < 0) intersections.push((0 - x) / dx);
+    if (dx < 0) intersections.push(-x / dx);
 
     if (dy > 0) intersections.push((h - y) / dy);
-    if (dy < 0) intersections.push((0 - y) / dy);
+    if (dy < 0) intersections.push(-y / dy);
 
     const valid = intersections.filter(t => t >= 0);
 
@@ -972,7 +996,7 @@
   }
 
   /* =====================================================
-     GAME UPDATE
+     21. GAME UPDATE
   ===================================================== */
 
   function updateGame(dt) {
@@ -983,6 +1007,8 @@
     if (state.level === 2) {
       updateHazards(dt);
     }
+
+    if (state.lost) return;
 
     if (state.elapsed >= cfg.time) {
       lose("VAULT TIMER EXPIRED — COLLECTOR LOST");
@@ -1000,7 +1026,7 @@
   }
 
   /* =====================================================
-     LEVEL 2 HAZARDS
+     22. LEVEL 2 HAZARDS
   ===================================================== */
 
   function updateHazards(dt) {
@@ -1023,7 +1049,6 @@
     }
 
     const cycle = cfg.hazard * 2;
-
     const phase = state.hazardTimer % cycle;
 
     const wasActive = state.hazardOn;
@@ -1031,18 +1056,14 @@
     state.hazardOn = phase >= cfg.hazard;
 
     if (state.hazardOn && !wasActive) {
-      setFeedback(
-        "WARNING — FROST FRACTURE ACTIVE"
-      );
+      setFeedback("WARNING — FROST FRACTURE ACTIVE");
     }
 
     if (!state.hazardOn && wasActive) {
-      setFeedback(
-        "FROST FRACTURE STABILIZED"
-      );
+      setFeedback("FROST FRACTURE STABILIZED");
     }
 
-    // Damage is limited by a cooldown.
+    // Track B is vulnerable during active fractures.
     if (
       state.hazardOn &&
       state.track === 1 &&
@@ -1053,13 +1074,12 @@
       state.fractureCooldown = 3;
     }
 
-    // EMP pulse every 24 seconds.
-    const currentPulse = Math.floor(state.elapsed / 24);
-    const previousPulse = Math.floor((state.elapsed - dt) / 24);
-
-    if (currentPulse > previousPulse) {
+    // EMP pulses occur at fixed intervals.
+    if (state.elapsed >= state.nextEmp) {
       state.emp = CONFIG.empDuration;
       state.empLocked = "valve";
+
+      state.nextEmp += CONFIG.empInterval;
 
       setFeedback(
         "EMP PULSE — FROST VALVE LOCKED FOR 4 SECONDS"
@@ -1070,7 +1090,7 @@
   }
 
   /* =====================================================
-     GAME DRAWING
+     23. GAME DRAWING
   ===================================================== */
 
   function drawGame() {
@@ -1084,7 +1104,6 @@
     c.clearRect(0, 0, g.w, g.h);
 
     // Background glow.
-
     const bg = c.createRadialGradient(
       g.mirror.x,
       g.mirror.y,
@@ -1094,14 +1113,13 @@
       g.w * 0.7
     );
 
-    bg.addColorStop(0, "rgba(38,110,140,.15)");
+    bg.addColorStop(0, "rgba(38,110,140,.18)");
     bg.addColorStop(1, "rgba(2,12,24,0)");
 
     c.fillStyle = bg;
     c.fillRect(0, 0, g.w, g.h);
 
     // Incoming sunlight.
-
     c.save();
 
     c.strokeStyle = "rgba(110,220,238,.5)";
@@ -1113,10 +1131,8 @@
     c.stroke();
 
     // Sun glow.
-
     c.shadowBlur = 22;
     c.shadowColor = "#7dfaff";
-
     c.fillStyle = "#eaffff";
 
     c.beginPath();
@@ -1126,7 +1142,6 @@
     c.restore();
 
     // Reflected light.
-
     c.save();
 
     c.lineWidth = 3;
@@ -1145,8 +1160,7 @@
 
     c.restore();
 
-    // Collector.
-
+    // Collector outer glow.
     c.save();
 
     c.strokeStyle = b.illuminated
@@ -1170,6 +1184,7 @@
 
     c.stroke();
 
+    // Collector core.
     c.fillStyle = b.illuminated
       ? "#7dffe0"
       : "#254657";
@@ -1189,7 +1204,6 @@
     c.restore();
 
     // Mirror.
-
     c.save();
 
     c.translate(
@@ -1204,8 +1218,15 @@
     c.shadowBlur = 16;
     c.shadowColor = "#55e8f2";
 
-    c.fillStyle = "#d9ffff";
+    const mirrorGradient = c.createLinearGradient(
+      -30, 0, 30, 0
+    );
 
+    mirrorGradient.addColorStop(0, "#5ca9bb");
+    mirrorGradient.addColorStop(0.5, "#f1ffff");
+    mirrorGradient.addColorStop(1, "#6bd7e5");
+
+    c.fillStyle = mirrorGradient;
     c.fillRect(-30, -4, 60, 8);
 
     c.strokeStyle = "#4a9eae";
@@ -1214,7 +1235,6 @@
     c.restore();
 
     // Mirror track.
-
     c.strokeStyle = "rgba(120,200,220,.3)";
     c.setLineDash([4, 5]);
 
@@ -1225,8 +1245,7 @@
 
     c.setLineDash([]);
 
-    // Frost valve.
-
+    // Frost valve indicator.
     c.fillStyle = state.track
       ? "#f4c879"
       : "#70ddeb";
@@ -1243,17 +1262,14 @@
 
     c.fill();
 
-    // Frost fracture.
-
+    // Fracture.
     if (state.level === 2) {
       drawFracture(c, g.fracture);
     }
 
-    // Overlay.
-
+    // Pause and end overlays.
     if (state.paused || state.won || state.lost) {
-      c.fillStyle = "rgba(2,10,18,.72)";
-
+      c.fillStyle = "rgba(2,10,18,.78)";
       c.fillRect(0, 0, g.w, g.h);
 
       c.fillStyle = "#dffcff";
@@ -1274,7 +1290,7 @@
   }
 
   /* =====================================================
-     FROST FRACTURE DRAWING
+     24. FROST FRACTURE DRAWING
   ===================================================== */
 
   function drawFracture(c, fracture) {
@@ -1299,7 +1315,7 @@
   }
 
   /* =====================================================
-     HUD UPDATE
+     25. HUD UPDATE
   ===================================================== */
 
   function updateHud() {
@@ -1314,7 +1330,6 @@
     };
 
     set("#angle-value", `${state.angle.toFixed(1)}°`);
-
     set("#target-value", `${state.target.toFixed(1)}°`);
 
     set(
@@ -1363,7 +1378,7 @@
   }
 
   /* =====================================================
-     MIRROR ROTATION
+     26. MIRROR ROTATION
   ===================================================== */
 
   function rotate(delta) {
@@ -1390,17 +1405,24 @@
   }
 
   /* =====================================================
-     FROST VALVE
+     27. FROST VALVE
   ===================================================== */
 
   function switchValve() {
     if (
       state.level !== 2 ||
       state.paused ||
-      state.emp > 0 ||
       state.won ||
       state.lost
     ) return;
+
+    if (state.emp > 0) {
+      setFeedback(
+        `EMP LOCK ACTIVE — ${state.emp.toFixed(1)}s REMAINING`
+      );
+      tone(120, 0.08);
+      return;
+    }
 
     state.track = 1 - state.track;
     state.valve = !!state.track;
@@ -1424,7 +1446,7 @@
   }
 
   /* =====================================================
-     DAMAGE
+     28. DAMAGE SYSTEM
   ===================================================== */
 
   function damage(message) {
@@ -1446,7 +1468,7 @@
   }
 
   /* =====================================================
-     FEEDBACK
+     29. FEEDBACK
   ===================================================== */
 
   function setFeedback(message, success = false) {
@@ -1463,7 +1485,7 @@
   }
 
   /* =====================================================
-     WIN CONDITION
+     30. WIN CONDITION
   ===================================================== */
 
   function win() {
@@ -1500,7 +1522,7 @@
   }
 
   /* =====================================================
-     LOSE CONDITION
+     31. LOSE CONDITION
   ===================================================== */
 
   function lose(message) {
@@ -1519,7 +1541,7 @@
   }
 
   /* =====================================================
-     END BUTTON
+     32. END BUTTON
   ===================================================== */
 
   function addEndButton(label, action) {
@@ -1527,6 +1549,7 @@
 
     const button = document.createElement("button");
 
+    button.type = "button";
     button.className =
       "menu-button primary next-level-button";
 
@@ -1543,7 +1566,7 @@
   }
 
   /* =====================================================
-     PAUSE / RESUME
+     33. PAUSE / RESUME
   ===================================================== */
 
   function pauseGame() {
@@ -1571,7 +1594,7 @@
   }
 
   /* =====================================================
-     RESTART
+     34. RESTART
   ===================================================== */
 
   function resetGame() {
@@ -1581,20 +1604,20 @@
   }
 
   /* =====================================================
-     SOUND SYSTEM
+     35. SOUND SYSTEM
   ===================================================== */
 
   function tone(frequency, duration) {
     if (!state.settings.sound) return;
 
     try {
-      const Audio =
+      const AudioContextClass =
         window.AudioContext ||
         window.webkitAudioContext;
 
-      if (!Audio) return;
+      if (!AudioContextClass) return;
 
-      state.audio = state.audio || new Audio();
+      state.audio = state.audio || new AudioContextClass();
 
       if (state.audio.state === "suspended") {
         state.audio.resume();
@@ -1626,12 +1649,12 @@
       );
 
     } catch (error) {
-      console.warn("Audio unavailable.");
+      console.warn("CRYO HELIOSTAT: Audio unavailable.");
     }
   }
 
   /* =====================================================
-     FULLSCREEN
+     36. FULLSCREEN
   ===================================================== */
 
   async function fullscreen() {
@@ -1657,13 +1680,11 @@
   }
 
   /* =====================================================
-     MENU EVENTS
+     37. MENU EVENT HANDLING
   ===================================================== */
 
   function bind() {
-
     document.addEventListener("click", event => {
-
       const element = event.target.closest(
         "[data-action], [data-level], [data-setting], [data-game]"
       );
@@ -1671,7 +1692,6 @@
       if (!element) return;
 
       // MAIN MENU
-
       if (element.dataset.action) {
         const action = element.dataset.action;
 
@@ -1709,7 +1729,6 @@
       }
 
       // LEVEL SELECTION
-
       if (element.dataset.level) {
         if (!element.disabled) {
           startLevel(Number(element.dataset.level));
@@ -1719,7 +1738,6 @@
       }
 
       // SETTINGS
-
       if (element.dataset.setting) {
         const setting = element.dataset.setting;
 
@@ -1742,7 +1760,6 @@
       }
 
       // GAME CONTROLS
-
       const action = element.dataset.game;
 
       if (action === "rotate-left") {
@@ -1783,11 +1800,10 @@
     });
 
     /* =================================================
-       KEYBOARD CONTROLS
+       38. KEYBOARD CONTROLS
     ================================================= */
 
     window.addEventListener("keydown", event => {
-
       if (state.screen === "loading") return;
 
       if (
@@ -1858,25 +1874,22 @@
     });
 
     /* =================================================
-       FULLSCREEN RESIZE
+       39. FULLSCREEN RESIZE
     ================================================= */
 
-    document.addEventListener(
-      "fullscreenchange",
-      () => {
-        resize();
+    document.addEventListener("fullscreenchange", () => {
+      resize();
 
-        if (
-          state.screen === "subscreen" &&
-          DOM.subscreenTitle.textContent === "SYSTEM SETTINGS"
-        ) {
-          settings();
-        }
+      if (
+        state.screen === "subscreen" &&
+        DOM.subscreenTitle.textContent === "SYSTEM SETTINGS"
+      ) {
+        settings();
       }
-    );
+    });
 
     /* =================================================
-       POINTER CONTROLS
+       40. POINTER CONTROLS
     ================================================= */
 
     const stage = DOM.subscreenContent;
@@ -1886,7 +1899,9 @@
         !isGameScreen() ||
         !state.gameCanvas ||
         !state.gameCanvas.contains(event.target)
-      ) return;
+      ) {
+        return;
+      }
 
       const rect = state.gameCanvas.getBoundingClientRect();
 
@@ -1914,8 +1929,13 @@
       const dx = x - state.pointer.x;
       const dy = y - state.pointer.y;
 
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
-        rotate(dx > 0 ? CONFIG.step : -CONFIG.step);
+      if (
+        Math.abs(dx) > 12 &&
+        Math.abs(dx) > Math.abs(dy)
+      ) {
+        rotate(
+          dx > 0 ? CONFIG.step : -CONFIG.step
+        );
       } else {
         const g = geometry();
 
@@ -1942,7 +1962,7 @@
   }
 
   /* =====================================================
-     START ENGINE
+     41. START GAME ENGINE
   ===================================================== */
 
   if (document.readyState === "loading") {
