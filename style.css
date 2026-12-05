@@ -1,4 +1,777 @@
+@@ -1,502 +1,377 @@
+
 /* =========================================================
+   CRYO HELIOSTAT
+   UPDATED CSS - VERSION 4.0
+   LEVEL SELECTION + SETTINGS + GAME HUD
+   PUZZLE STAGE + RESPONSIVE DESIGN
+   CRYO HELIOSTAT - COMPLETE UPDATED CSS
+   VERSION 5.0
+========================================================= */
+
+/* LEVEL TILES */
+
+.level-tile {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(12, 39, 54, .65);
+  padding: 18px;
+  transition: .25s ease;
+:root {
+  color-scheme: dark;
+  --bg: #061522;
+  --panel: rgba(8, 29, 43, .92);
+  --line: rgba(126, 201, 222, .22);
+  --cyan: #55f0ed;
+  --text: #d9f5ff;
+  --muted: #7898a9;
+  --display: 'Barlow Condensed', Impact, sans-serif;
+  --mono: 'DM Mono', Consolas, monospace;
+  --body: 'Manrope', Arial, sans-serif;
+}
+
+.level-tile strong {
+  display: block;
+  color: #d9f5ff;
+  font: 700 19px var(--display);
+  letter-spacing: .04em;
+* {
+  box-sizing: border-box;
+}
+
+.level-tile small {
+  display: block;
+  margin-top: 7px;
+  color: #7597a9;
+  font: 8px var(--mono);
+  line-height: 1.8;
+html {
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+
+.level-tile b {
+  display: block;
+  margin-top: 10px;
+  color: var(--cyan);
+  font: 8px var(--mono);
+  letter-spacing: .1em;
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: var(--text);
+  font-family: var(--body);
+  background:
+    radial-gradient(ellipse at 50% 0%, #12354a 0%, #071a29 45%, #040d17 100%);
+}
+
+.level-tile.available {
+  cursor: pointer;
+  border-color: rgba(85, 240, 237, .2);
+  transition:
+    transform .25s ease,
+    border-color .25s ease,
+    background .25s ease,
+    box-shadow .25s ease;
+button, input, select {
+  font: inherit;
+}
+
+.level-tile.available:hover {
+  transform: translateY(-4px);
+  border-color: var(--cyan);
+  background: rgba(35, 104, 126, .28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+button {
+  color: inherit;
+}
+
+.level-tile.locked {
+  cursor: not-allowed;
+  filter: saturate(.4);
+  opacity: .55;
+a {
+  color: inherit;
+}
+
+/* SETTINGS */
+
+.setting-toggle {
+  min-width: 112px;
+  border: 1px solid rgba(85, 240, 237, .35);
+  padding: 9px 14px;
+  color: #9bb6c5;
+  background: rgba(15, 45, 60, .35);
+  cursor: pointer;
+  font: 9px var(--mono);
+  letter-spacing: .1em;
+  transition: .2s ease;
+.is-hidden {
+  display: none !important;
+}
+
+.setting-toggle:hover {
+  border-color: var(--cyan);
+  color: #fff;
+  background: rgba(85, 240, 237, .08);
+.app-shell {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  overflow: hidden;
+  padding: 0 clamp(18px, 5vw, 76px) 24px;
+}
+
+.setting-toggle.is-on {
+  color: var(--cyan);
+  border-color: var(--cyan);
+  background: rgba(85, 240, 237, .07);
+  box-shadow: inset 0 0 14px rgba(85, 240, 237, .06);
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: -3;
+  width: 100%;
+  height: 100%;
+  opacity: .55;
+  pointer-events: none;
+}
+
+.settings-note {
+  margin-top: 18px;
+  color: #7597a9;
+  font-size: 9px;
+  line-height: 1.7;
+.screen-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(1, 8, 15, .68) 100%);
+}
+
+/* GAME HUD */
+
+.game-hud {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  opacity: .07;
+  pointer-events: none;
+}
+
+.game-hud-cell {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--line);
+  background: rgba(19, 54, 72, .35);
+.topbar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.game-hud-cell span {
+  color: #67899d;
+  font: 8px var(--mono);
+  letter-spacing: .1em;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 76px;
+  border-bottom: 1px solid var(--line);
+}
+
+.game-hud-cell strong {
+  color: #d9f5ff;
+  font: 11px var(--mono);
+  overflow-wrap: anywhere;
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+}
+
+.game-hud-cell .warning {
+  color: #f3c77b;
+.brand-mark {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  height: 25px;
+}
+
+.game-hud-cell .stable {
+  color: #65f2c3;
+  text-shadow: 0 0 12px rgba(101, 242, 195, .35);
+.brand-mark span {
+  display: block;
+  width: 4px;
+  background: var(--cyan);
+  box-shadow: 0 0 12px #55f0ed88;
+}
+
+/* PUZZLE STAGE */
+.brand-mark span:nth-child(1) { height: 13px; }
+.brand-mark span:nth-child(2) { height: 23px; }
+.brand-mark span:nth-child(3) { height: 17px; }
+
+.puzzle-stage {
+  height: 190px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(123, 205, 232, .28);
+  background:
+    radial-gradient(
+      ellipse at 50% 70%,
+      rgba(36, 113, 143, .24),
+      transparent 60%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(14, 48, 67, .78),
+      rgba(5, 20, 33, .92)
+    );
+.brand-name {
+  font: 700 15px var(--display);
+  letter-spacing: .15em;
+}
+
+.puzzle-floor-grid {
+  position: absolute;
+  inset: 48% 0 0;
+  opacity: .35;
+  background-image:
+    linear-gradient(
+      rgba(111, 199, 228, .17) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      rgba(111, 199, 228, .17) 1px,
+      transparent 1px
+    );
+  background-size: 28px 28px;
+  transform: perspective(180px) rotateX(28deg) scale(1.3);
+  transform-origin: bottom;
+  pointer-events: none;
+.brand-name span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* SUN SOURCE */
+
+.puzzle-sun {
+  position: absolute;
+  z-index: 2;
+  left: 10%;
+  top: 35%;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #a9ffff;
+  border-radius: 50%;
+  box-shadow: 0 0 24px 8px rgba(85, 240, 237, .2);
+  display: grid;
+  place-items: center;
+  animation: sun-pulse 2.5s ease-in-out infinite alternate;
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font: 9px var(--mono);
+  letter-spacing: .08em;
+}
+
+.puzzle-sun i {
+  width: 9px;
+  height: 9px;
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e4ffff;
+  box-shadow: 0 0 15px 5px var(--cyan);
+}
+
+/* LIGHT BEAM */
+
+.puzzle-beam {
+  position: absolute;
+  z-index: 1;
+  left: 14%;
+  top: 49%;
+  width: 0;
+  height: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 12px var(--cyan);
+  transition: width .5s ease;
+  pointer-events: none;
+  background: #65f2c3;
+  box-shadow: 0 0 12px #65f2c3;
+}
+
+.beam-active .puzzle-beam {
+  width: 73%;
+  animation: beam-glow 1.5s ease-in-out infinite alternate;
+}
+
+/* MIRROR */
+
+.puzzle-mirror {
+  position: absolute;
+  z-index: 3;
+  left: 46%;
+  top: 45%;
+  width: 68px;
+  height: 9px;
+  border: 1px solid #d5ffff;
+  background: linear-gradient(
+    90deg,
+    #2b8ca7,
+    #eaffff,
+    #2a819f
+  );
+  box-shadow: 0 0 18px rgba(85, 240, 237, .55);
+  transform-origin: center;
+  transition: transform .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+.puzzle-mirror i {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 1px;
+  height: 39px;
+  background: rgba(129, 223, 245, .6);
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  background: #061522;
+  text-align: center;
+}
+
+/* COLLECTOR */
+
+.puzzle-collector {
+  position: absolute;
+  z-index: 2;
+  right: 10%;
+  top: 31%;
+  width: 45px;
+  height: 45px;
+  border: 1px solid rgba(111, 244, 239, .7);
+.loader-core {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border: 1px solid #55f0ed66;
+  border-radius: 50%;
+  box-shadow: 0 0 35px #55f0ed22;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 15px rgba(85, 240, 237, .12);
+  transition: box-shadow .3s ease;
+}
+
+.puzzle-collector i {
+  width: 9px;
+  height: 9px;
+.loader-ring {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid transparent;
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  background: #496a78;
+  transition: .3s;
+  animation: spin 4s linear infinite;
+}
+
+.beam-active .puzzle-collector {
+  box-shadow:
+    0 0 28px rgba(85, 240, 237, .45),
+    inset 0 0 20px rgba(85, 240, 237, .2);
+.loader-ring:nth-child(2) {
+  inset: -7px;
+  animation-direction: reverse;
+  animation-duration: 7s;
+}
+
+.beam-active .puzzle-collector i {
+  background: var(--cyan);
+  box-shadow: 0 0 16px var(--cyan);
+.loader-emblem {
+  color: var(--cyan);
+  font: 700 25px var(--display);
+}
+
+/* STAGE LABELS */
+
+.stage-label {
+  position: absolute;
+  z-index: 4;
+  color: #66899b;
+  font: 7px var(--mono);
+  letter-spacing: .1em;
+  pointer-events: none;
+.loading-title {
+  font: 700 24px var(--display);
+  letter-spacing: .2em;
+}
+
+.source-label {
+  left: 5%;
+  bottom: 12px;
+.loading-meta {
+  color: var(--muted);
+  font: 9px var(--mono);
+}
+
+.mirror-label {
+  left: 43%;
+  bottom: 12px;
+.loading-track {
+  width: 180px;
+  height: 2px;
+  background: #183849;
+  overflow: hidden;
+}
+
+.target-label {
+  right: 4%;
+  bottom: 12px;
+.loading-track::after {
+  content: '';
+  display: block;
+  width: 45%;
+  height: 100%;
+  background: var(--cyan);
+  animation: load 1.5s ease-in-out infinite;
+}
+
+/* ALIGNMENT PANEL */
+
+.alignment-panel {
+  display: flex;
+  justify-content: space-between;
+.title-screen {
+  position: relative;
+  z-index: 1;
+  width: min(1120px, 100%);
+  min-height: calc(100vh - 120px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 2px 8px;
+  gap: clamp(30px, 6vw, 90px);
+  padding: 55px 0;
+}
+
+.alignment-panel div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+.hero-copy {
+  max-width: 560px;
+}
+
+.alignment-panel strong {
+  color: #d9f5ff;
+  font: 16px var(--mono);
+}
+
+.alignment-target strong {
+.eyebrow,
+.subscreen-kicker {
+  color: var(--cyan);
+  font: 10px var(--mono);
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+/* GAME INSTRUCTIONS */
+
+.game-instruction {
+.hero-subtitle {
+  margin: 20px 0 8px;
+  color: #91adbd;
+  font-size: 10px;
+  line-height: 1.7;
+  margin: 5px 0 12px;
+  font: 11px var(--mono);
+  letter-spacing: .12em;
+}
+
+/* GAME CONTROLS */
+.hero-title {
+  margin: 0;
+  color: #e5faff;
+  font: 800 clamp(54px, 8vw, 104px)/.88 var(--display);
+  letter-spacing: -.025em;
+  text-shadow: 0 0 35px #55f0ed22;
+}
+
+.game-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+.hero-title span,
+.cyan-text {
+  color: var(--cyan);
+}
+
+.game-controls .menu-button {
+  flex: 1 1 100px;
+  min-height: 40px;
+  font-size: 9px;
+.hero-description {
+  max-width: 520px;
+  margin: 25px 0;
+  color: #9bb6c5;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+/* LEVEL FEEDBACK */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.level-feedback {
+  margin-top: 13px;
+  padding: 10px 12px;
+  border-left: 2px solid #e6bd73;
+  background: rgba(230, 189, 115, .06);
+  color: #d6b77d;
+  font: 8px var(--mono);
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 17px;
+  border: 1px solid var(--line);
+  background: rgba(12, 39, 54, .78);
+  color: #c8e9f4;
+  cursor: pointer;
+  font: 10px var(--mono);
+  letter-spacing: .08em;
+  line-height: 1.7;
+  text-decoration: none;
+  transition: .2s ease;
+}
+
+.level-feedback.success {
+  border-color: #65f2c3;
+  background: rgba(101, 242, 195, .07);
+  color: #65f2c3;
+.menu-button:hover,
+.menu-button:focus-visible {
+  border-color: var(--cyan);
+  color: white;
+  background: rgba(48, 127, 145, .25);
+  box-shadow: 0 0 22px #55f0ed18;
+  outline: none;
+}
+
+/* NEXT LEVEL */
+
+.next-level-button {
+  margin-top: 12px;
+.menu-button.primary {
+  color: #03151d;
+  border-color: var(--cyan);
+  background: var(--cyan);
+  font-weight: 700;
+}
+
+/* ANIMATIONS */
+
+@keyframes sun-pulse {
+  from {
+    box-shadow: 0 0 15px 4px rgba(85, 240, 237, .15);
+  }
+  to {
+    box-shadow: 0 0 28px 9px rgba(85, 240, 237, .32);
+  }
+.menu-button.primary:hover {
+  background: #b5ffff;
+}
+
+@keyframes beam-glow {
+  from {
+    opacity: .65;
+    filter: brightness(.8);
+  }
+  to {
+    opacity: 1;
+    filter: brightness(1.5);
+  }
+.hero-footnote {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 30px;
+  color: var(--muted);
+  font: 9px var(--mono);
+  letter-spacing: .08em;
+}
+
+@keyframes title-frost {
+  from {
+    filter: drop-shadow(0 0 3px rgba(85, 210, 239, .08));
+  }
+  to {
+    filter: drop-shadow(0 0 16px rgba(85, 210, 239, .24));
+  }
+.hero-visual {
+  position: relative;
+  min-height: 420px;
+  display: grid;
+  place-items: center;
+  perspective: 800px;
+}
+
+@keyframes frost-shimmer {
+  to {
+    background-position: 220% center;
+  }
+.vault-arch {
+  position: absolute;
+  width: min(100%, 440px);
+  height: 340px;
+  border: 1px solid #75cbe044;
+  border-radius: 48% 48% 8px 8px;
+  box-shadow: inset 0 0 55px #55f0ed0b;
+}
+
+/* RESPONSIVE DESIGN */
+
+@media (max-width: 680px) {
+  .level-grid-two {
+    grid-template-columns: 1fr;
+  }
+
+  .subscreen-card {
+    max-height: calc(100vh - 130px);
+    overflow-y: auto;
+  }
+
+  .game-hud {
+    gap: 5px;
+  }
+
+  .game-hud-cell {
+    padding: 7px;
+  }
+
+  .game-hud-cell span {
+    font-size: 7px;
+  }
+
+  .game-hud-cell strong {
+    font-size: 9px;
+  }
+
+  .puzzle-stage {
+    height: 155px;
+  }
+
+  .puzzle-mirror {
+    width: 54px;
+  }
+
+  .game-controls {
+    flex-direction: column;
+  }
+
+  .game-controls .menu-button {
+    width: 100%;
+  }
+
+  .alignment-panel strong {
+    font-size: 13px;
+  }
+.arch-back {
+  inset: 28px 34px 0;
+  border-color: #75cbe022;
+}
+
+@media (max-width: 380px) {
+  .game-hud {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .puzzle-mirror {
+    left: 43%;
+  }
+
+  .stage-label {
+    font-size: 6px;
+  }
+.arch-front {
+  inset: 0;
+  border-width: 2px;
+  border-bottom: 0;
+}
+
+/* REDUCED MOTION ACCESSIBILITY */
+.vault-window {
+  position: absolute;
+  width: 66%;
+  height: 67%;
+  top: 18%;
+  border: 1px solid #70d7ed44;
+  background: radial-gradient(ellipse, #1d607333, #061522aa 70%);
+  box-shadow: inset 0 0 45px #55f0ed18;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+.vault-grid,
+.vault-floor,
+.puzzle-floor-grid {
+  background-image:
+    linear-gradient(#70cbe51c 1px, transparent 1px),
+    linear-gradient(90deg, #70cbe51c 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.vault-floor {
+  position: absolute;
+  bottom: 5%;
+ /* =========================================================
    CRYO HELIOSTAT - COMPLETE UPDATED CSS
    VERSION 5.0
 ========================================================= */
